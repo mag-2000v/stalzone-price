@@ -47,6 +47,7 @@ main.w{padding-block:26px 48px}
 .deal{grid-template-columns:52px minmax(0,1fr)}.deal .t{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;grid-column:1/-1;margin-top:8px}
 .deal .t span{font-size:13px;color:var(--mute);line-height:1.35}.deal .t .num{display:block;text-align:left;font-size:17px;color:var(--ink)}.deal .t .num.u{color:var(--up)}.deal .t .num.d{color:var(--down)}
 @media(min-width:760px){.deal{grid-template-columns:52px minmax(0,1fr) minmax(0,1.5fr)}.deal .t{grid-column:3;grid-row:1/3;margin:0}}
+.topb+.topb{margin-top:36px}.topb h2{margin-bottom:6px}
 .more{width:100%;margin-top:14px}.empty{background:var(--p1);padding:18px;border-radius:6px}.empty p:last-child{margin:0}
 .tip{padding:14px 0;border-bottom:1px solid #14244f}.tip h3{margin-bottom:4px}.tip p{margin:0}
 
