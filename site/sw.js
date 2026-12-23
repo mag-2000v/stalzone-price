@@ -1,7 +1,7 @@
 // Сначала сеть, без интернета - последняя сохранённая копия.
-const C="price-v1";
-self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(["./","prices.json","icon-192.png"])).then(()=>self.skipWaiting())));
-self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));
+const C="price-v2",F=["./","style.css","app.js","prices.json","icon-192.png",...["tektur","golos"].flatMap(f=>["latin","latin-ext","cyrillic"].map(s=>`fonts/${f}-${s}.woff2`))];
+self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting())));
+self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith("price-")&&x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener("fetch",e=>{
   const u=new URL(e.request.url);
   if(e.request.method!=="GET"||u.origin!==location.origin)return;

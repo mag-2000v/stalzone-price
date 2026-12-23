@@ -59,11 +59,45 @@ async function history(id) {
   return rows;
 }
 
+// История по дням: медиана и число продаж за каждый из последних HD дней (UTC). Старые дни берём из прошлого файла.
+const HD = 30, D0 = Math.floor(NOW / DAY), PREV_D0 = Math.floor(Date.parse(prev.updated) / DAY);
+const prevItems = new Map((prev.items || []).map(i => [i.id, i]));
+function daily(rows, old) {
+  const by = {}; for (const r of rows) (by[Math.floor(r.t / DAY)] ??= []).push(r.u);
+  const first = Math.min(...rows.map(r => r.t)), h = [], m = [];
+  for (let d = D0 - HD + 1; d <= D0; d++) {
+    // Самый ранний день в выгрузке бывает неполным, поэтому для него старое значение важнее.
+    const i = d - PREV_D0 + HD - 1, was = old?.h?.[i] || 0, wasN = old?.m?.[i] || 0, a = by[d] || [];
+    const keep = was && (!a.length || (d * DAY < first && wasN > a.length));
+    h.push(keep ? was : round(median(a))); m.push(keep ? wasN : a.length);
+  }
+  return h.some(Boolean) ? { h, m } : {};
+}
+// Разброс внутри дня: насколько каждая продажа отличалась от медианы соседних суток, в процентах.
+// Так рост или падение рынка за две недели не выглядит как возможность для перекупа.
+const QS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95];
+function spread(rows) {
+  if (rows.length < 12) return null;
+  const r = rows.map(x => { const near = rows.filter(y => Math.abs(y.t - x.t) <= DAY); return near.length < 4 ? null : x.u / median(near.map(y => y.u)); }).filter(Boolean).sort((a, b) => a - b);
+  return r.length < 12 ? null : QS.map(q => Math.round(r[Math.min(r.length - 1, Math.round(q / 100 * (r.length - 1)))] * 100));
+}
+// Часы продаж по всему рынку: берём только целые сутки, которые выгрузка покрыла полностью.
+const hours = Array.from({ length: 24 }, () => 0);
+function countHours(rows) {
+  const from = Math.max(D0 - 7, Math.floor(Math.min(...rows.map(r => r.t)) / DAY) + 1);
+  for (const r of rows) { const d = Math.floor(r.t / DAY); if (d >= from && d < D0) hours[new Date(r.t).getUTCHours()]++; }
+}
+
 // Если свежих продаж хватает, берём 3 дня, иначе 14 дней.
 const price = rows => { const f = rows.filter(r => r.t > NOW - 3 * DAY), s = f.length >= 20 ? f : rows; return [round(median(s.map(r => r.u))), rows.length]; };
 function change(rows) {
   const a = rows.filter(r => r.t > NOW - 2 * DAY), b = rows.filter(r => r.t < NOW - 6 * DAY && r.t > NOW - 9 * DAY);
   return a.length > 2 && b.length > 2 ? Math.round((median(a.map(r => r.u)) / median(b.map(r => r.u)) - 1) * 100) : null;
+}
+
+async function lotsOf(id) {
+  const j = await api(`/${REGION}/auction/${id}/lots?additional=true&limit=${PAGE}&offset=0&order=asc&sort=buyout_price`).catch(e => { if (e.fatal) throw e; return null; });
+  return (j?.lots || []).filter(x => x.buyoutPrice > 0).map(x => ({ u: round(x.buyoutPrice / x.amount), q: x.additional?.qlt ?? 0, l: x.additional?.ptn ?? 0 }));
 }
 
 async function build(o) {
@@ -73,15 +107,19 @@ async function build(o) {
   const art = folder === "artefact", plain = all.filter(r => r.l === 0), base = !art && plain.length ? plain : all;
   const days = Math.max(1, (NOW - Math.min(...all.map(r => r.t))) / DAY);
   const it = { id, k: CATS[folder] || "Разное", ru: L.ru || L.en || id, en: L.en || id, i: o.icon, v: +(all.reduce((s, r) => s + r.a, 0) / days).toFixed(1) };
-  if (!art) { [it.p] = price(base); it.c = change(base); return { id, it }; }
-  const g = {}; for (const r of all) (g[r.q + "_" + r.l] ??= []).push(r);
-  it.w = {}; for (const k in g) it.w[k] = [...price(g[k]), 0];
-  const lots = await api(`/${REGION}/auction/${id}/lots?additional=true&limit=${PAGE}&offset=0&order=asc&sort=buyout_price`).catch(e => { if (e.fatal) throw e; return null; });
-  for (const x of lots?.lots || []) {
-    if (!(x.buyoutPrice > 0)) continue;
-    const k = (x.additional?.qlt ?? 0) + "_" + (x.additional?.ptn ?? 0), u = round(x.buyoutPrice / x.amount), w = it.w[k] ??= [0, 0, 0];
-    if (!w[2] || u < w[2]) w[2] = u;
+  const old = prevItems.get(id), lots = await lotsOf(id);
+  countHours(all);
+  if (!art) {
+    [it.p, it.n] = price(base); it.c = change(base); it.b = 0;
+    for (const x of lots) if (x.l === 0 && (!it.b || x.u < it.b)) it.b = x.u;
+    Object.assign(it, daily(base, old)); it.q = spread(base);
+    return { id, it };
   }
+  // Вариант артефакта: ключ "качество_заточка", внутри p цена, n продаж за 14 дней, b самый дешёвый лот, h и m история, q разброс.
+  const g = {}; for (const r of all) (g[r.q + "_" + r.l] ??= []).push(r);
+  it.w = {};
+  for (const k in g) { const [p, n] = price(g[k]); it.w[k] = { p, n, b: 0, ...daily(g[k], old?.w?.[k]), q: spread(g[k]) }; }
+  for (const x of lots) { const w = it.w[x.q + "_" + x.l] ??= { p: 0, n: 0, b: 0 }; if (!w.b || x.u < w.b) w.b = x.u; }
   return { id, it };
 }
 
@@ -105,5 +143,5 @@ if (failed.length > total * .1 || items.length < 50) { console.error(`::error::�
 const have = new Set(items.map(i => i.id));
 for (const d of failed) { const old = prev.items.find(i => d.endsWith("/" + i.id + ".json")); if (old && !have.has(old.id)) items.push(old); }
 items.sort((a, b) => a.id < b.id ? -1 : 1);
-await writeFile(OUT, JSON.stringify({ updated: new Date().toISOString(), region: REGION, source: "api", items, dead: [...newDead] }));
+await writeFile(OUT, JSON.stringify({ updated: new Date().toISOString(), region: REGION, source: "api", hours: hours.some(Boolean) ? hours : null, items, dead: [...newDead] }));
 console.log(`Готово: ${items.length} предметов с ценами, ошибок ${failed.length}.`);
