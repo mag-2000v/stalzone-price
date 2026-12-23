@@ -33,6 +33,8 @@ jobs:
           STALZONE_CLIENT_SECRET: ${{ secrets.STALZONE_CLIENT_SECRET }}
           REGION: EU
           PREV_URL: ${{ steps.pages.outputs.base_url }}/prices.json
+      - name: Обновить список предметов игры
+        run: node scripts/catalog.mjs
       - name: Выбрать вещи для проверки каждую минуту
         run: node scripts/watch.mjs
       - name: Пометить версию файлов, чтобы браузеры не показывали старые

@@ -12,18 +12,24 @@ function stat(v){
   if(o.ok){o.lo=at(r,.1);o.hi=at(r,.9);o.sw=Math.round((o.hi-o.lo)/med(r)*100)}
   return v._s=o;
 }
+// Раздел предмета по папке иконки из базы игры.
+const CAT={weapon:"Оружие",armor:"Броня",artefact:"Артефакты",weapon_modules:"Модули",attachment:"Обвесы",backpacks:"Рюкзаки и контейнеры",containers:"Рюкзаки и контейнеры",device:"Детекторы",misc:"Ресурсы",supply:"Еда и медицина",medicine:"Еда и медицина",bullet:"Патроны и гранаты",grenade:"Патроны и гранаты",cosmetics:"Облики"};
+const CAT_ID={"zjn9":"Модули","96z7y":"Заточка артефактов","3gqkg":"Заточка артефактов","7l127":"Заточка артефактов"};
+const catOf=(id,i)=>CAT_ID[id]||CAT[i.split("/")[2]]||"Разное",isArt=d=>d.k==="Артефакты";
 const get=(d,k)=>d?.w?d.w[k]:d;
 const perDay=(d,v)=>d.w?v.n/14:d.v||0;
-const chg=(d,v)=>d.w?stat(v).c:d.cw??stat(v).c;
+// У модулей и ядер вместе продаются разные качества и свойства, поэтому изменение средней цены ничего не значит.
+const mixed=d=>d.id==="1pyq"||(d.id==="9yow"&&!d.w),chg=(d,v)=>mixed(d)?null:d.w?stat(v).c:d.cw??stat(v).c;
 const odd=(d,q,l,v)=>l>0&&d.w[q+"_0"]&&v.p<d.w[q+"_0"].p*.5;
 // Насколько цене можно верить.
 function risk(d,k){
   const v=get(d,k);if(!v)return"";
   if(v.lot)return"Продаж не было, это цена самого дешёвого лота.";
+  if(d.id==="1pyq")return"Цена сильно зависит от свойств модуля, а здесь средняя. Сравни похожие лоты в игре.";
   if(d.w){const[q,l]=k.split("_").map(Number),base=d.w[q+"_0"];
     if(v.n<3)return`Продаж всего ${v.n} за 2 недели, цена неточная.`;
     if(l>0&&base&&base.n>=3&&v.p<base.p*.7)return"Заточенный дешевле, чем +0. Похоже на ошибочную продажу."}
-  else{if(/Module/.test(d.en))return"Цена сильно зависит от свойств модуля.";if(d.v!=null&&d.v<1)return"Продаётся реже раза в день, цена приблизительная."}
+  else{if(d.id==="9yow")return"Цена зависит от качества ядра, а здесь средняя по всем.";if(d.v!=null&&d.v<1)return"Продаётся реже раза в день, цена приблизительная."}
   const c=chg(d,v);if(c!==null&&c!==undefined&&Math.abs(c)>=50)return"За неделю цена резко изменилась, проверь лоты в игре.";
   return"";
 }
@@ -36,7 +42,7 @@ const WL=[["all","Любая сумма",0,Infinity],["500","До 500 тыс.",0
 function prep(D){
   let hist=false,hasQ=false;
   const norm=v=>{v.p=v.p||0;v.n=v.n||0;v.b=v.b||0;v.lot=!v.p&&v.b>0;if(v.lot)v.p=v.b;if(stat(v).ok)hist=true;if(v.q)hasQ=true};
-  for(const d of D){if(d.w){for(const k in d.w){norm(d.w[k]);if(!d.w[k].p)delete d.w[k]}}else{d.cw=d.c;norm(d)}}
+  for(const d of D){d.k=catOf(d.id,d.i);if(d.w){for(const k in d.w){norm(d.w[k]);if(!d.w[k].p)delete d.w[k]}}else{d.cw=d.c;norm(d)}}
   return{hist,hasQ};
 }
 const cnt=(d,v)=>d.w?v.n:v.n||Math.round((d.v||0)*14);

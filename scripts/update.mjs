@@ -111,7 +111,8 @@ async function build(o) {
   if (was?.at && was.v < 1 && NOW - was.at < RARE_MS && PREV_D0 === D0) return { id, it: was };
   const all = await history(id);
   if (!all.length) return { id };
-  const art = folder === "artefact", plain = all.filter(r => r.l === 0), base = !art && plain.length ? plain : all;
+  // По качеству делим артефакты, а ещё модули, ядра и всё остальное, где в продажах есть качество (кроме оружия и брони).
+  const art = folder === "artefact" || (!["weapon", "armor"].includes(folder) && all.some(r => r.q > 0)), plain = all.filter(r => r.l === 0), base = !art && plain.length ? plain : all;
   const days = Math.max(1, (NOW - Math.min(...all.map(r => r.t))) / DAY);
   const it = { id, at: NOW, k: CATS[folder] || "Разное", ru: L.ru || L.en || id, en: L.en || id, i: o.icon, v: +(all.reduce((s, r) => s + r.a, 0) / days).toFixed(1) };
   const old = prevItems.get(id), lots = await lotsOf(id);
