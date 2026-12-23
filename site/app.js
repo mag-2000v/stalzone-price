@@ -72,7 +72,7 @@ let sec="";
 
 const perTxt=x=>x>=1?"≈"+nf(Math.round(x))+" в день":"≈"+nf(Math.max(1,Math.round(x*7)))+" в неделю";
 const mins=t=>{const m=Math.max(0,Math.round((Date.now()-t)/6e4));return m?m+" мин. назад":"только что"};
-const age=()=>{if(liveOn())return`<p class="m"><span class="u">Лоты проверены ${mins(live.t)}.</span> Главные вещи обновляются каждую минуту, остальные по очереди.</p>`;const h=(Date.now()-Date.parse(info.updated))/36e5;return h>1?`<p class="warn">Лоты собраны ${h<48?pl(Math.round(h),"час","часа","часов"):pl(Math.round(h/24),"день","дня","дней")} назад. Самые выгодные могли уже купить.</p>`:""};
+const age=()=>{if(liveOn())return`<p class="m"><span class="u">Лоты проверены ${mins(live.t)}.</span> Главные вещи обновляются ${deskKey?"каждые 30 секунд":"каждую минуту"}, остальные по очереди.</p>`;const h=(Date.now()-Date.parse(info.updated))/36e5;return h>1?`<p class="warn">Лоты собраны ${h<48?pl(Math.round(h),"час","часа","часов"):pl(Math.round(h/24),"день","дня","дней")} назад. Самые выгодные могли уже купить.</p>`:""};
 const ageAll=()=>liveOn()?`<p class="m">Вещи из «Топа» проверяются каждую минуту или чуть реже, остальные примерно раз в полчаса. У свежих лотов написано, когда их проверили.</p>`:age();
 const V={
 price:{
@@ -143,7 +143,7 @@ deals:{
   list(){if(!deals.length)return`<div class="empty"><p>Пока пусто. Открой предмет, впиши цену покупки и нажми «Добавить в мои сделки».</p><p><a href="#/flip">Посмотреть, что выгодно взять</a></p></div>`;
     const O=deals.filter(x=>!x.s),C=deals.filter(x=>x.s),now=x=>get(BY.get(x.id),x.k)?.p||0,inv=O.reduce((s,x)=>s+x.p*x.n,0),cur=O.reduce((s,x)=>s+(now(x)*NET-x.p)*x.n,0),done=C.reduce((s,x)=>s+(x.s*NET-x.p)*x.n,0);
     const card=x=>{const d=BY.get(x.id);if(!d)return`<div class="my"><p>Предмет больше не продаётся. <button data-del="${x.t}">Удалить</button></p></div>`;const p=x.s||now(x),g=(p*NET-x.p)*x.n;
-      return`<div class="my"><div class="n">${img(d)}<div><b>${esc(d.ru)}</b><br><span class="m">${[x.k?vtag(x.k):"",x.n+" шт."].filter(Boolean).join(" ")}</span></div></div><div class="t"><span>Купил за<span class="num">${sh(x.p)} ₽</span></span><span>${x.s?"Продал за":"Сейчас"}<span class="num">${p?sh(p)+" ₽":"нет цены"}</span></span>${x.s?"":`<span>В ноль<span class="num">${sh(Math.ceil(x.p/NET))} ₽</span></span>`}<span>Прибыль<span class="num ${cls(g)}">${p?(g>0?"+":"")+sh(g)+" ₽":"нет"}</span></span></div><div class="act" style="margin:0">${x.s?"":`<button data-sold="${x.t}">Продал</button>`}<button ${link(d,x.k)}>Открыть</button><button data-del="${x.t}">Удалить</button></div></div>`};
+      return`<div class="my"><div class="n">${img(d)}<div><b>${esc(d.ru)}</b><br><span class="m">${[x.k?vtag(x.k):"",x.n+" шт."].filter(Boolean).join(" ")}</span></div></div><div class="t"><span>Купил за<span class="num">${sh(x.p)} ₽</span></span><span>${x.s?"Продал за":"Сейчас"}<span class="num">${p?sh(p)+" ₽":"нет цены"}</span></span>${x.s?"":`<span>В ноль<span class="num">${sh(Math.ceil(x.p/NET))} ₽</span></span>`}<span>Прибыль<span class="num ${cls(g)}">${p?(g>0?"+":"")+sh(g)+" ₽":"нет"}</span></span></div><div class="act" style="margin:0">${x.s?"":`<form data-sale="${x.t}"><input type="number" min="1" inputmode="numeric" required aria-label="За сколько продал 1 шт., ₽" value="${now(x)||x.p}"><button>Продал за эту цену</button></form>`}<button ${link(d,x.k)}>Открыть</button><button data-del="${x.t}">Удалить</button></div></div>`};
     return`<div class="sum"><div><span class="m">Вложено сейчас</span><span class="num">${sh(inv)} ₽</span></div><div><span class="m">Если продать сейчас</span><span class="num ${cls(cur)}">${cur>0?"+":""}${sh(cur)} ₽</span></div><div><span class="m">Уже заработано</span><span class="num ${cls(done)}">${done>0?"+":""}${sh(done)} ₽</span></div></div>${O.map(card).join("")}${C.length?`<h2 style="margin-top:28px">Проданные</h2>${C.map(card).join("")}`:""}`}
 }};
 function tips(){
@@ -159,7 +159,7 @@ function tips(){
   return h+T.map(([a,b])=>`<div class="tip"><h3>${a}</h3><p>${b}</p></div>`).join("");
 }
 // ---------- установка на телефон ----------
-let ask=null;const UA=navigator.userAgent,isIOS=/iPhone|iPad|iPod/.test(UA)||(/Mac/.test(UA)&&navigator.maxTouchPoints>1),installed=()=>matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+let ask=null;const UA=navigator.userAgent,isIOS=/iPhone|iPad|iPod/.test(UA)||(/Mac/.test(UA)&&navigator.maxTouchPoints>1),installed=()=>!!window.desk||matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
 V.install={
   shell(){return`<div class="head"><h1>Прайс на телефон</h1><p>Ставится за пару секунд, места почти не занимает. Откроется своей иконкой и покажет последние цены даже без интернета.</p></div><div id="out"></div>`},
   list(){
@@ -173,6 +173,15 @@ const banner=()=>{$("inst").hidden=installed()||sec==="install"||mem.get("noinst
 addEventListener("beforeinstallprompt",e=>{e.preventDefault();ask=e;if(sec==="install")list()});
 addEventListener("appinstalled",()=>{ask=null;$("inst").hidden=true;if(sec==="install")$("out").innerHTML=`<div class="empty"><p class="u">Готово. Иконка «Прайс SZ» появится на главном экране.</p></div>`});
 $("inst").addEventListener("click",e=>{if(e.target.closest("[data-noinst]")){mem.set("noinst",true);$("inst").hidden=true}});
+// ---------- программа для ПК ----------
+const DK=window.desk;let deskKey=false;
+if(DK){
+  const b=document.createElement("div");b.className="desk";b.innerHTML='<button data-top aria-pressed="false">Поверх игры</button><button data-set>Настройки</button>';document.querySelector(".bar").append(b);$("tophone").hidden=true;
+  b.addEventListener("click",e=>{const t=e.target.closest("button");if(t)t.dataset.top!==undefined?DK.top():DK.settings()});
+  DK.onState(s=>{deskKey=s.key;b.firstChild.setAttribute("aria-pressed",s.top)});
+  DK.onLive(j=>{try{gotLive(JSON.parse(j))}catch(e){console.error(e)}});
+  DK.onOpen(h=>{location.hash="#/item/"+h});
+}
 const list=()=>{$("out").innerHTML=V[sec].list()};
 function section(s,force){if(s===sec&&!force)return;const y=s!==sec;sec=s;document.querySelectorAll("nav a").forEach(a=>a.dataset.s===s?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current"));main.innerHTML=V[s].shell();list();if(y)scrollTo(0,0);banner();getLive()}
 
@@ -217,7 +226,8 @@ main.addEventListener("click",x=>{const b=x.target.closest("button");if(!b)retur
   else if(b.dataset.w){s.w=b.dataset.w;b.parentNode.querySelectorAll("button").forEach(z=>z.setAttribute("aria-pressed",z===b));list()}
   else if(b.dataset.more!==undefined){s.lim+=60;list()}
   else if(b.dataset.del){deals=deals.filter(d=>String(d.t)!==b.dataset.del);mem.set("deals",deals);list()}
-  else if(b.dataset.sold){const d=deals.find(d=>String(d.t)===b.dataset.sold),p=prompt("За сколько продал 1 шт., ₽?",get(BY.get(d.id),d.k)?.p||d.p),n=+String(p??"").replace(/[^\d.]/g,"");if(p!==null&&n>0){d.s=n;mem.set("deals",deals);list()}}});
+});
+main.addEventListener("submit",x=>{x.preventDefault();const f=x.target,d=deals.find(d=>String(d.t)===f.dataset.sale),n=+f.elements[0].value;if(d&&n>0){d.s=n;mem.set("deals",deals);list()}});
 main.addEventListener("input",x=>{const k=x.target.dataset.f;if(!k)return;const s=st[sec];s[k]=x.target.value;s.lim=60;if(sec==="flip")mem.set("flip",{bud:s.bud,min:s.min,n:s.n,k:s.k,sc:s.sc});list()});
 dlg.addEventListener("cancel",x=>{x.preventDefault();leave()});
 dlg.addEventListener("click",x=>{if(x.target===dlg)return leave();const b=x.target.closest("button");if(!b||!it)return;const z=b.dataset;
@@ -245,8 +255,15 @@ function applyLive(){
     if(d.w){for(const k in d.w)set(d.w[k],x.b[k])}else set(d,x.b[""])}
 }
 async function getLive(){
-  if(!LIVE||document.hidden||!info.updated||(sec!=="flip"&&!it)||Date.now()-liveAt<4e4)return;liveAt=Date.now();
-  try{const r=await fetch(LIVE);if(!r.ok)throw 0;const j=await r.json();if(!j.updated)return;live={t:Date.parse(j.updated),items:j.items};applyLive()}catch{}
+  if(!LIVE||deskKey||!info.updated||(!DK&&(document.hidden||(sec!=="flip"&&!it)))||Date.now()-liveAt<4e4)return;liveAt=Date.now();
+  try{const r=await fetch(LIVE);if(!r.ok)throw 0;const j=await r.json();if(!j.updated)return;gotLive(j,true)}catch{}
+  redraw();
+}
+function gotLive(j,quiet){
+  live={t:Date.parse(j.updated),items:j.items};applyLive();if(!quiet)redraw();
+  DK?.deals(topList(D,{hasQ,live:true,min:1,nowN:60}).now.map(x=>({id:x.d.id,k:x.k,name:x.d.ru+(x.k?", "+vname(x.k).toLowerCase():""),b:x.v.b,p:x.v.p,g:x.g,r:x.r})));
+}
+function redraw(){
   if(sec==="flip"&&!it&&!document.activeElement?.dataset?.f){const o=document.activeElement?.dataset?.open;list();if(o)main.querySelector(`[data-open="${CSS.escape(o)}"]`)?.focus({preventScroll:true})}
 }
 setInterval(getLive,6e4);document.addEventListener("visibilitychange",getLive);

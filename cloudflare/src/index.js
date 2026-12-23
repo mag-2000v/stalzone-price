@@ -29,9 +29,13 @@ export function pick(watch, cursor, start = 0) {
 
 export async function update(env, now = Date.now()) {
   if (!env.STALZONE_CLIENT_ID || !env.STALZONE_CLIENT_SECRET) return "Нет ключей STALZONE_CLIENT_ID и STALZONE_CLIENT_SECRET";
-  const r = await fetch(env.WATCH_URL, { signal: AbortSignal.timeout(10000) });
-  if (!r.ok) return "Список вещей не загрузился: HTTP " + r.status;
-  const { items: watch } = await r.json(), saved = await env.DB.batch([env.DB.prepare(TABLE), env.DB.prepare(READ).bind(KEY)]);
+  let watch = env.WATCH; // программа для ПК передаёт список сама
+  if (!watch) {
+    const r = await fetch(env.WATCH_URL, { signal: AbortSignal.timeout(10000) });
+    if (!r.ok) return "Список вещей не загрузился: HTTP " + r.status;
+    watch = (await r.json()).items;
+  }
+  const saved = await env.DB.batch([env.DB.prepare(TABLE), env.DB.prepare(READ).bind(KEY)]);
   const prev = JSON.parse(saved[1].results[0]?.v || '{"items":{}}'), list = pick(watch, prev.cursor || 0, prev.start || 0), items = {}, ids = new Set(watch.map(w => w[0]));
   for (const id in prev.items) if (ids.has(id)) items[id] = prev.items[id];
   const headers = { "Client-Id": env.STALZONE_CLIENT_ID, "Client-Secret": env.STALZONE_CLIENT_SECRET };
@@ -44,7 +48,7 @@ export async function update(env, now = Date.now()) {
         if ([401, 403, 429].includes(q.status)) { stop = "API ответил HTTP " + q.status; await q.body?.cancel(); break; }
         if (!q.ok) { await q.body?.cancel(); continue; }
         const t = await q.text();
-        if ((chars += t.length) > MAX_CHARS) { if (!stop) start = ok < MAIN ? ((prev.start || 0) + ok) % MAIN : 0; stop = "Слишком большой ответ, остальное в следующий раз"; break; }
+        if ((chars += t.length) > (env.MAX_CHARS || MAX_CHARS)) { if (!stop) start = ok < MAIN ? ((prev.start || 0) + ok) % MAIN : 0; stop = "Слишком большой ответ, остальное в следующий раз"; break; }
         const j = JSON.parse(t);
         // f: 1, если пришли все лоты. Тогда вариант без цены значит, что его сейчас не продают.
         items[id] = { t: now, b: cheapest(j.lots, art), f: (j.total ?? Infinity) <= (j.lots?.length || 0) ? 1 : 0 };

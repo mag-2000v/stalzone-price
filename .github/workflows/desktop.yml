@@ -1,0 +1,44 @@
+name: Проверить программу для ПК
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["desktop/**", ".github/workflows/desktop.yml"]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: if (!(Test-Path "C:/Program Files (x86)/NSIS/makensis.exe")) { choco install nsis -y --no-progress }
+      - run: npm ci
+        working-directory: desktop
+      - run: npm run dist
+        working-directory: desktop
+      - name: Установить, запустить, удалить
+        run: |
+          $setup = Resolve-Path desktop/dist/PriceStalzone-Setup.exe
+          "Установщик: {0:N0} байт" -f (Get-Item $setup).Length
+          $t = Measure-Command { Start-Process $setup -ArgumentList "/S" -Wait }
+          "Установка, с: {0:N0}" -f $t.TotalSeconds
+          $dir = "$env:LOCALAPPDATA/Programs/PriceStalzone"; $exe = "$dir/PriceStalzone.exe"
+          "Программа: $(Test-Path $exe)"
+          (Get-Item $exe).VersionInfo | Select-Object ProductName, FileDescription, FileVersion | Format-List | Out-String
+          $lnk = "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/Прайс STALZONE.lnk"
+          "Ярлык в меню: $(Test-Path $lnk)"; "Ярлык на столе: $(Test-Path "$([Environment]::GetFolderPath('Desktop'))/Прайс STALZONE.lnk")"
+          New-Item -ItemType Directory out -Force | Out-Null; $o = Join-Path (Resolve-Path out) "smoke"
+          $p = Start-Process $exe -ArgumentList "--smoke=$o" -PassThru
+          if (!$p.WaitForExit(90000)) { "Не закрылась за 90 с"; $p.Kill() }
+          Get-Content "$o.json" -Encoding utf8
+          "ID ярлыка: " + (New-Object -ComObject Shell.Application).Namespace((Split-Path (Resolve-Path $lnk))).ParseName("Прайс STALZONE.lnk").ExtendedProperty("System.AppUserModel.ID")
+          Start-Process "$dir/Uninstall.exe" -ArgumentList "/S"; Start-Sleep 12
+          "После удаления: папка $(Test-Path $dir), ярлык $(Test-Path $lnk), данные $(Test-Path "$env:APPDATA/stalzone-price")"
+          if (!(Test-Path "$o.json")) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: smoke, path: out }

@@ -2,3 +2,6 @@ node_modules/
 .wrangler/
 .dev.vars
 site/watch.json
+desktop/app/live.mjs
+desktop/dist/
+desktop/node_modules/
