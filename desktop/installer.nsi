@@ -32,7 +32,7 @@ Section
   !insertmacro Stop
   RMDir /r "$INSTDIR\resources"
   SetOutPath "$INSTDIR"
-  File /r "${SRC}/*"
+  File /r "${SRC}${SEP}*"
   CreateShortCut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${EXE}"
   CreateShortCut "$DESKTOP\${NAME}.lnk" "$INSTDIR\${EXE}"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
