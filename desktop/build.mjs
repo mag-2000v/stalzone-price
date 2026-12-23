@@ -13,6 +13,6 @@ if (!process.argv.includes("--prepare")) {
   await flipFuses(join(out, "PriceStalzone.exe"), { version: FuseVersion.V1, [F.RunAsNode]: false, [F.EnableNodeOptionsEnvironmentVariable]: false, [F.EnableNodeCliInspectArguments]: false, [F.OnlyLoadAppFromAsar]: true });
   for (const f of readdirSync(join(out, "locales"))) if (!/^(ru|en-US|uk|nl)\.pak$/.test(f)) rmSync(join(out, "locales", f));
   const exe = process.env.MAKENSIS || (existsSync("C:/Program Files (x86)/NSIS/makensis.exe") ? "C:/Program Files (x86)/NSIS/makensis.exe" : "makensis"), flag = process.platform === "win32" ? "/" : "-";
-  execFileSync(exe, [`${flag}V2`, `${flag}DVERSION=${app.version}`, `${flag}DSRC=${out}`, `${flag}DSEP=${process.platform === "win32" ? "\\" : "/"}`, `${flag}DOUT=${join(D, "dist", "PriceStalzone-Setup.exe")}`, join(D, "installer.nsi")], { stdio: "inherit" });
+  execFileSync(exe, [`${flag}INPUTCHARSET`, "UTF8", `${flag}V2`, `${flag}DVERSION=${app.version}`, `${flag}DSRC=${out}`, `${flag}DSEP=${process.platform === "win32" ? "\\" : "/"}`, `${flag}DOUT=${join(D, "dist", "PriceStalzone-Setup.exe")}`, join(D, "installer.nsi")], { stdio: "inherit" });
   console.log("Готово: desktop/dist/PriceStalzone-Setup.exe");
 }
