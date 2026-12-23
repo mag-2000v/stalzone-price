@@ -19,14 +19,17 @@ const st={price:{q:"",k:"Все",s:"a",lim:60},arts:{q:"",r:0,l:0,s:"v",lim:60},
 const vname=(k,d)=>{const[q,l]=k.split("_");return QN[q]+(d&&!isArt(d)?"":", +"+l)};
 const vtag=(k,d)=>`<span class="q" style="--c:${QC[k[0]]}">${vname(k,d)}</span>`;
 function load(j){
-  info=j;D=j.items;BY=new Map(D.map(d=>[d.id,d]));const L=new Set([0,15]);({hist,hasQ}=prep(D));
-  for(const d of D){d.z=low(d.ru)+" "+low(d.en);if(d.w){for(const k in d.w)L.add(+k.split("_")[1]);d.top=Object.entries(d.w).sort((a,b)=>b[1].n-a[1].n)[0]?.[0];d.sum=Object.values(d.w).reduce((s,v)=>s+v.n,0)}}
+  info=j;D=j.items;BY=new Map(D.map(d=>[d.id,d]));const L=new Set([0,15]);({hist,hasQ}=prep(D));if(j.more)[hist,hasQ]=j.more;
+  for(const d of D){d.en??=d.ru;d.z=low(d.ru)+" "+low(d.en);if(d.w){for(const k in d.w)L.add(+k.split("_")[1]);d.top=Object.entries(d.w).sort((a,b)=>b[1].n-a[1].n)[0]?.[0];d.sum=Object.values(d.w).reduce((s,v)=>s+v.n,0)}}
   LV=[...L].sort((a,b)=>a-b);addCat();
 }
 // Все остальные предметы игры: цены для них пока нет.
 let CATALOG=[],X=[];
+// Версии файлов: файл с той же версией берётся из памяти телефона без сети.
+const FILES=Object.fromEntries((document.querySelector('meta[name="files"]')?.content||"").split(" ").filter(Boolean).map(x=>[x.split("?")[0],x])),ver=x=>FILES[x]||x;
+const getJ=async(u,o)=>{const r=await fetch(u,o);if(!r.ok)throw new Error(u+" "+r.status);return r.json()};
 function addCat(){X=[];for(const[path,ru,en]of CATALOG){const id=path.split("/").pop();if(BY.has(id))continue;const i="/icons/"+path+".png",d={id,i,ru,en:en||ru,k:catOf(id,i),p:0,n:0,b:0,none:true};d.z=low(ru)+" "+low(d.en);X.push(d);BY.set(id,d)}}
-async function getCat(){try{const r=await fetch("catalog.json");if(!r.ok)return;CATALOG=await r.json();addCat();if(it)return;if(sec==="price"&&!main.contains(document.activeElement))section(sec,true);else if(sec==="price")list();const m=location.hash.match(/^#\/item\/([\w-]+)/);if(m&&BY.has(m[1]))route()}catch(e){console.error(e)}}
+async function getCat(){try{CATALOG=await getJ(ver("catalog.json"));addCat();if(it)return;if(sec==="price"&&!main.contains(document.activeElement))section(sec,true);else if(sec==="price")list();const m=location.hash.match(/^#\/item\/([\w-]+)/);if(m&&BY.has(m[1]))route()}catch(e){console.error(e)}}
 // ---------- графики ----------
 const day=i=>new Date(Date.parse(info.updated)-(HD-1-i)*864e5).toLocaleDateString("ru-RU",{day:"numeric",month:"short",timeZone:"UTC"});
 function spark(v,color="#9ab7ff",w=84,h=26){
@@ -66,7 +69,7 @@ function chart(el,S,pct){
 }
 
 // ---------- разделы ----------
-const img=d=>`<img class="i" loading="lazy" alt="" src="${esc(ICON+d.i)}">`;
+const img=d=>`<img class="i" loading="lazy" alt="" src="ic/${esc(d.id)}.webp" data-i="${esc(d.i)}">`;
 const link=(d,k)=>`data-open="${esc(d.id+(k?"/"+k:""))}"`;
 const chips=(name,list,cur)=>`<div class="chips" role="group" aria-label="${name}">${list.map(([v,t,x])=>`<button data-chip="${esc(v)}" aria-pressed="${String(v)===String(cur)}" ${x||""}>${t}</button>`).join("")}</div>`;
 const opts=(list,cur)=>list.map(([v,t])=>`<option value="${esc(v)}"${String(v)===String(cur)?" selected":""}>${t}</option>`).join("");
@@ -84,15 +87,14 @@ price:{
   shell(){const s=st.price;return`<div class="head"><h1>За сколько продавать</h1><p>Нажми на предмет: увидишь цену, прибыль и до какой суммы его выгодно брать.</p></div>
 <div class="ctl"><label class="wide">Поиск на русском или английском<input type="search" data-f="q" value="${esc(s.q)}" placeholder="Например, Морозец"></label><label>Сортировка<select data-f="s">${opts([["a","По алфавиту"],["p","Сначала дорогие"],["v","Чаще продаются"],["c","Сильнее выросли"],["d","Сильнее упали"]],s.s)}</select></label></div>
 ${chips("Категория",[...cats([...D,...X]).map(k=>[k,k]),["fav","Избранное"]],s.k)}<div id="out"></div>`},
-  list(){const s=st.price,q=low(s.q.trim()),P=d=>d.w?Math.max(0,...Object.values(d.w).filter(v=>v.n>=3).map(v=>v.p)):d.p,Vv=d=>d.w?d.sum/14:d.v||0,C=d=>d.w?chg(d,d.w[d.top]||{}):chg(d,d);
+  list(){const s=st.price,q=low(s.q.trim()),P=d=>d.w?Math.max(0,...Object.values(d.w).filter(v=>v.n>=3||v.e).map(v=>v.p)):d.p,Vv=d=>d.w&&d.sum?d.sum/14:d.v||0,C=d=>d.w?chg(d,d.w[d.top]||{}):chg(d,d);
     const O={a:(a,b)=>a.z.localeCompare(b.z,"ru"),p:(a,b)=>P(b)-P(a),v:(a,b)=>Vv(b)-Vv(a),c:(a,b)=>(C(b)??-1e9)-(C(a)??-1e9),d:(a,b)=>(C(a)??1e9)-(C(b)??1e9)};
     const fit=d=>(s.k==="Все"||(s.k==="fav"?fav.has(d.id):d.k===s.k))&&d.z.includes(q),R=D.filter(fit).sort(O[s.s]),Z=X.filter(fit).sort(O.a);
     const open=q||s.all||s.k==="fav"||!R.length,rest=Z.length?open?`<h2 class="sub">Без цены: ${nf(Z.length)}</h2><p class="m">Эти предметы есть в игре, но цен на них у сайта пока нет. Часть из них на аукционе могут и не продавать.</p>`+Z.slice(0,s.lim).map(d=>`<button class="row" ${link(d)}>${img(d)}<b>${esc(d.ru)}</b><span class="r m">цены нет</span><span class="m">${d.k}</span></button>`).join("")+(Z.length>s.lim?`<button class="more" data-more>Показать ещё</button>`:""):`<button class="more" data-all>Показать предметы без цены: ${nf(Z.length)}</button>`:"";
     if(!R.length&&Z.length)return rest;
-    if(!R.length&&/^прото ?арт|^proto ?art/.test(q))return`<div class="empty"><p>Протоартефакта нет в официальной базе игры, поэтому сайт не может узнать его цену. Когда он там появится, цена добавится сама.</p></div>`;
     if(!R.length)return s.k==="fav"&&!q?`<div class="empty"><p>Здесь будут предметы, за которыми ты следишь. Открой любой предмет и нажми на звезду.</p></div>`:`<div class="empty"><p>Ничего не найдено. Попробуй часть названия или категорию «Все».</p></div>`;
     return`<p class="m">С ценой: ${nf(R.length)}${Z.length?", без цены: "+nf(Z.length):""}</p>`+R.slice(0,s.lim).map(d=>{const c=C(d),sv=mixed(d)&&!d.w?"≈"+f(d.p):d.w?"от "+sh(Math.min(...Object.values(d.w).filter(v=>!v.lot).map(v=>v.p),Infinity)===Infinity?0:Math.min(...Object.values(d.w).filter(v=>!v.lot).map(v=>v.p)))+" ₽":d.p?f(d.p):"нет продаж";
-      const t=d.w?pl(d.sum,"продажа","продажи","продаж")+" за 2 недели":d.v?d.v<1?"реже 1 продажи в день":"≈"+nf(Math.round(d.v))+" в день":s.k==="Все"?d.k:"";
+      const t=d.w&&d.sum&&!d.src?pl(d.sum,"продажа","продажи","продаж")+" за 2 недели":d.v?d.v<1?"реже 1 продажи в день":"≈"+nf(Math.round(d.v))+" в день":s.k==="Все"?d.k:"";
       return`<button class="row" ${link(d)}>${img(d)}<b>${esc(d.ru)}</b><span class="num">${sv}</span><span class="m">${t}</span><span class="r ${cls(c)}">${c==null?"":pc(c)+" за 7 дней"}</span></button>`}).join("")+moreBtn(R.length,s.lim)+(R.length>s.lim&&!q?"":rest)}
 },
 arts:{
@@ -168,6 +170,30 @@ function tips(){
 }
 // ---------- установка на телефон ----------
 let ask=null;const UA=navigator.userAgent,isIOS=/iPhone|iPad|iPod/.test(UA)||(/Mac/.test(UA)&&navigator.maxTouchPoints>1),installed=()=>!!window.desk||matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+// ---------- модули ----------
+let M=null,mwait=null;
+const loadMods=()=>mwait??=(async()=>{const s=document.createElement("script");s.src=ver("mods.js");const ok=new Promise((a,b)=>{s.onload=a;s.onerror=b});document.head.append(s);const[j]=await Promise.all([getJ(ver("mods.json")),ok]);M=j})().catch(e=>{mwait=null;throw e});
+const modEf=(m,q)=>{const a=MODP[q],b=MODP[q+1],val=(e,p)=>e[1]+(e[2]-e[1])*p/190;return m[3].map(e=>{const x=val(e,a),y=val(e,b),dg=Math.abs(y)<1?2:1,n=z=>nf(Math.abs(z),dg);return`${e[0]} ${x<0?"−":"+"}${n(x)}…${n(y)}%`}).join(", ")};
+st.mods={r:1,c:"marksman",qc:"",a:"hip_spread_pre"};
+V.mods={
+  shell(){return`<div class="head"><h1>Модули</h1><p>Сколько в среднем дают на аукционе за каждый плюс. Редкость модуля равна редкости его лучшего свойства.</p></div><div id="out"></div>`},
+  list(){
+    if(!M){loadMods().then(()=>sec==="mods"&&list(),()=>sec==="mods"&&($("out").innerHTML=`<div class="empty"><p>Цены модулей не загрузились. Проверь интернет и открой раздел ещё раз.</p></div>`));return`<p class="m">Загружаю цены модулей…</p>`}
+    const s=st.mods,q=+s.r,mod=BY.get("1pyq"),core=BY.get("9yow"),pr=x=>"≈"+sh(+x.toPrecision(3))+" ₽",cell=(d,k)=>{const v=d?.w?.[k+"_0"];return v?.p?(v.e||d.id==="1pyq"?"≈":"")+sh(+v.p.toPrecision(3)):"нет"};
+    const all=t=>MODS.filter(m=>m[2]===t).map(m=>{const x=M.mul[m[0]];return{m,k:x?.[0],n:x?.[1]||0}}).sort((a,b)=>(b.k??-1)-(a.k??-1));
+    const dif=k=>{const d=Math.round((k-1)*100);return Math.abs(d)<4?"как средний":k>=2?"в "+nf(k,1)+" раза дороже среднего":(d>0?"дороже":"дешевле")+" среднего на "+Math.abs(d)+"%"};
+    const rows=t=>all(t).map(({m,k,n})=>`<div class="row pl"><b>${m[1]}</b><span class="num">${k?pr(M.base[q]*k):"нет данных"}</span><span class="m">${modEf(m,q)}</span><span class="r m">${k?n<5?`<span class="warn">мало данных</span>`:dif(k):""}</span></div>`).join("");
+    const suf=all(1).filter(x=>x.n>=8).map(x=>x.k),sd=suf.length>5?Math.round((Math.max(...suf)/Math.min(...suf)-1)*100):99;
+    return`<div class="tb rt"><table><thead><tr><th>Редкость</th><th>Ядро, ₽</th><th>Модуль, ₽</th></tr></thead><tbody>${QN.map((n,i)=>`<tr${i===q?' class="on"':""}><td><span class="q" style="--c:${QC[i]}">${n}</span></td><td>${cell(core,i)}</td><td>${cell(mod,i)}</td></tr>`).join("")}</tbody></table></div>
+<p class="m" style="margin-top:10px">Цены примерные. ${M.source==="api"?`Посчитано по ${pl(M.sales,"продаже","продажам","продажам")} на EU за 2 недели.`:`Посчитано вечером 23 декабря по ${M.lots} лотам и ${M.sales} продажам на EU. Чтобы точнее сравнить плюсы между собой, добавлены ${M.other} цен с RU.`}</p>
+<h2 class="sub">Цены по плюсам</h2>${chips("Редкость модуля",QN.map((n,i)=>[i,n,`class="rq" style="--c:${QC[i]}"`]),q)}
+<h3 class="pt">Главный плюс</h3><p class="m">Последнее слово в названии модуля. От него цена зависит сильнее всего.</p>${rows(2)}
+<h3 class="pt">Второй плюс</h3><p class="m">Первое слово в названии. Меняет цену меньше.</p>${rows(0)}
+${sd<30?`<h3 class="pt">Минус</h3><p>Второе слово в названии. На цену почти не влияет: между самым удачным и самым неудачным минусом разница около ${sd}%.</p>`:`<h3 class="pt">Минус</h3>${rows(1)}`}
+<h2 class="sub">Посчитать свой модуль</h2><div class="ctl"><label>Редкость модуля<select data-f="r">${opts(QN.map((n,i)=>[i,n]),q)}</select></label><label>Главный плюс<select data-f="c">${opts(MODS.filter(m=>m[2]===2).map(m=>[m[0],m[1]]).sort((a,b)=>a[1].localeCompare(b[1],"ru")),s.c)}</select></label><label>Его редкость<select data-f="qc">${opts([["","Как у модуля"],...QN.slice(0,q).map((n,i)=>[i,n]).reverse()],s.qc)}</select></label><label>Второй плюс<select data-f="a">${opts(MODS.filter(m=>m[2]===0).map(m=>[m[0],m[1]]).sort((a,b)=>a[1].localeCompare(b[1],"ru")),s.a)}</select></label></div><div class="big" id="mres" aria-live="polite">${this.res()}</div>`},
+  res(){const s=st.mods,q=+s.r,qc=s.qc===""||+s.qc>q?q:+s.qc,p=modPrice(M,q,s.c,s.a,qc),k=Math.exp(M.sd),r=x=>sh(+x.toPrecision(2));
+    return`<div><span class="m">Примерная цена</span><span class="num">≈${r(p)} ₽</span></div><div><span class="m">Обычно продают</span><span class="num wrap">от ${r(p/k)} до ${r(p*k)} ₽</span></div><div><span class="m">Тебе после комиссии 5%</span><span class="num">≈${r(p*NET)} ₽</span></div>`}
+};
 V.install={
   shell(){return`<div class="head"><h1>Прайс на телефон</h1><p>Ставится за пару секунд, места почти не занимает. Откроется своей иконкой и покажет последние цены даже без интернета.</p></div><div id="out"></div>`},
   list(){
@@ -199,7 +225,7 @@ const STAR='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.8 5.9 6
 function matrix(d,cur){
   const L=[...new Set([...(isArt(d)?[0,15]:[]),...Object.keys(d.w).map(k=>+k.split("_")[1])])].sort((a,b)=>a-b);
   return`<div class="mx"><table><thead><tr><th></th>${L.map(l=>`<th scope="col">${isArt(d)?"+"+l:"Цена"}</th>`).join("")}</tr></thead><tbody>${QN.map((n,q)=>`<tr><th scope="row"><span class="q" style="--c:${QC[q]}">${n}</span></th>${L.map(l=>{const k=q+"_"+l,v=d.w[k];if(!v)return`<td><span class="none">нет</span></td>`;const o=stat(v);
-    return`<td><button data-v="${k}" aria-pressed="${k===cur}"><span class="num">${sh(v.p)}</span>${o.ok?spark(v,k===cur?"#fff":QC[q],72,20)+`<small>скачет ${o.sw}%</small>`:`<small${/ошибочную/.test(risk(d,k))||odd(d,q,l,v)?' class="warn">странная цена':">"+(v.lot?"только лот":pl(v.n,"продажа","продажи","продаж"))}</small>`}</button></td>`}).join("")}</tr>`).join("")}</tbody></table></div>`;
+    return`<td><button data-v="${k}" aria-pressed="${k===cur}"><span class="num">${sh(v.p)}</span>${o.ok?spark(v,k===cur?"#fff":QC[q],72,20)+`<small>скачет ${o.sw}%</small>`:`<small${/ошибочную/.test(risk(d,k))||odd(d,q,l,v)?' class="warn">странная цена':">"+(v.lot?"только лот":v.e?"по лотам: "+v.o:d.src?perTxt(v.n/14):pl(v.n,"продажа","продажи","продаж"))}</small>`}</button></td>`}).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
 function card(){
   const{d,k}=it,v=get(d,k),o=stat(v||{}),w=risk(d,k),c=v?chg(d,v):null,multi=m=>d.w&&v&&series(d,k,m).length>1;
@@ -207,7 +233,7 @@ function card(){
   const graph=o.pts.length>=3;if(!graph||(it.mode!=="one"&&!multi(it.mode)))it.mode="one";
   dlg.innerHTML=`<div class="dh">${img(d)}<h2 id="dt">${esc(d.ru)}</h2><button data-fav aria-pressed="${fav.has(d.id)}" aria-label="В избранное">${STAR}</button><button data-x aria-label="Закрыть">${XX}</button></div><div class="db">
 ${d.w?`<section><h3>${isArt(d)?"Редкость и заточка":"Редкость"}</h3>${matrix(d,k)}</section>`:""}
-${v?`<section><h3>${d.w?vname(k,d):"Цена"}</h3><div class="big"><div><span class="m">Обычная цена</span><span class="num">${f(v.p)}</span></div><div><span class="m">Продать быстро, −5%</span><span class="num">${f(v.p*.95)}</span></div>${v.b&&!v.lot?`<div><span class="m">Самый дешёвый лот${fresh(d)?", "+mins(d.bt):""}</span><span class="num">${f(v.b)}</span></div>`:""}${o.ok?`<div><span class="m">Гуляет за 2 недели</span><span class="num wrap">от ${sh(o.lo)} до ${sh(o.hi)} ₽</span></div>`:""}${c!=null?`<div><span class="m">За неделю</span><span class="num ${cls(c)}">${pc(c)}</span></div>`:""}<div><span class="m">Продаётся</span><span class="num">${v.lot?"нет продаж":(x=>x>=1?"≈"+nf(Math.round(x))+" в день":x*7>=1?"≈"+Math.round(x*7)+" в неделю":x>0?"реже раза в неделю":"неизвестно")(perDay(d,v))}</span></div></div>${w?`<p class="warn" style="margin:12px 0 0">${w}</p>`:""}</section>
+${v?`<section><h3>${d.w?vname(k,d):"Цена"}</h3><div class="big"><div><span class="m">Обычная цена</span><span class="num">${f(v.p)}</span></div><div><span class="m">Продать быстро, −5%</span><span class="num">${f(v.p*.95)}</span></div>${v.b&&!v.lot?`<div><span class="m">Самый дешёвый лот${fresh(d)?", "+mins(d.bt):""}</span><span class="num">${f(v.b)}</span></div>`:""}${o.ok?`<div><span class="m">Гуляет за 2 недели</span><span class="num wrap">от ${sh(o.lo)} до ${sh(o.hi)} ₽</span></div>`:""}${c!=null?`<div><span class="m">За неделю</span><span class="num ${cls(c)}">${pc(c)}</span></div>`:""}<div><span class="m">${v.e?"Продаётся, все редкости":"Продаётся"}</span><span class="num">${v.lot?"нет продаж":(x=>x>=1?"≈"+nf(Math.round(x))+" в день":x*7>=1?"≈"+Math.round(x*7)+" в неделю":x>0?"реже раза в неделю":"неизвестно")(v.e?d.v||0:perDay(d,v))}</span></div></div>${w?`<p class="warn" style="margin:12px 0 0">${w}</p>`:""}${/^(1pyq|9yow)$/.test(d.id)?`<p style="margin:12px 0 0"><a href="#/mods">Сколько дают за каждый плюс модуля</a></p>`:""}${d.src?`<p class="m" style="margin:12px 0 0">Цена на вечер 23 декабря, источник: ${esc(d.src)}.</p>`:""}</section>
 <section><h3>Колебания цены</h3>${graph?`${multi("q")||multi("l")?`<div class="seg"><button data-mode="one" aria-pressed="${it.mode==="one"}">Цена</button>${multi("q")?`<button data-mode="q" aria-pressed="${it.mode==="q"}">Все редкости${isArt(d)?" на +"+k.split("_")[1]:""}</button>`:""}${multi("l")?`<button data-mode="l" aria-pressed="${it.mode==="l"}">Разная заточка</button>`:""}</div>`:""}<div class="ch" id="ch"></div><p class="m" style="margin-top:8px">${it.mode==="one"?o.ok?"Синяя полоса показывает, где цена держалась чаще всего за 2 недели.":"":"Насколько цена ушла от своего уровня в начале графика."}</p>${table()}`:`<p class="m">Графика пока нет: сайту нужны цены за каждый день. ${info.source==="api"?"Продаж этого варианта было слишком мало.":"Он появится после первого обновления с ключом игры."}</p>`}</section>
 <section><h3>Посчитать перекуп</h3><p class="m">Бери не дороже, чтобы заработать:</p><div class="buy">${[5,10,20].map(m=>{const x=Math.floor(v.p*NET/(1+m/100)),s=v.q?share(v,x):null;return`<button data-buy="${x}">${m}% прибыли<span class="num">${sh(x)} ₽</span>${s===null?"":`<span>${s<.05?"почти не бывает":"так дёшево "+Math.round(s*100)+"% продаж"}</span>`}</button>`}).join("")}</div>
 <div class="ctl"><label>Куплю за 1 шт., ₽<input id="cb" type="number" min="0" inputmode="numeric" value="${it.buy}"></label><label>Продам за 1 шт., ₽<input id="cs" type="number" min="0" inputmode="numeric" value="${it.sell}"></label><label>Количество<input id="cn" type="number" min="1" inputmode="numeric" value="${it.cnt}"></label></div><div class="big" id="res" aria-live="polite"></div>
@@ -227,19 +253,20 @@ function route(){const[a,b,c]=location.hash.replace(/^#\/?/,"").split("/");if(a=
 
 // ---------- события ----------
 addEventListener("hashchange",route);
-document.addEventListener("error",e=>{if(e.target.classList?.contains("i"))e.target.removeAttribute("src")},true);
+// Нет маленькой иконки (новый предмет): берём большую из базы EXBO.
+document.addEventListener("error",e=>{const t=e.target;if(!t.classList?.contains("i"))return;const i=t.dataset.i;delete t.dataset.i;if(i&&!i.includes("/x/"))t.src=ICON+i;else t.removeAttribute("src")},true);
 document.addEventListener("click",x=>{const o=x.target.closest("[data-open]");if(o){from=!dlg.open;location.hash="#/item/"+o.dataset.open}});
 main.addEventListener("click",x=>{const b=x.target.closest("button");if(!b)return;const s=st[sec];
   if(b.dataset.install!==undefined){const a=ask;ask=null;a?.prompt();a?.userChoice.then(()=>sec==="install"&&!installed()&&list());return}
   if(b.dataset.link!==undefined){const u=location.origin+location.pathname+"#/install";(navigator.clipboard?.writeText(u)||Promise.reject()).then(()=>$("lm").textContent="Ссылка скопирована.",()=>$("lm").textContent=u);return}
-  if(b.dataset.chip!==undefined){if(sec==="price")s.k=b.dataset.chip;if(sec==="arts")s.r=+b.dataset.chip;if(sec==="flip")s.t=b.dataset.chip;s.lim=60;const sl=main.querySelector(".chips").scrollLeft;section(sec,true);main.querySelector(".chips").scrollLeft=sl;main.querySelector(`[data-chip="${CSS.escape(b.dataset.chip)}"]`)?.focus({preventScroll:true})}
+  if(b.dataset.chip!==undefined){if(sec==="price")s.k=b.dataset.chip;if(sec==="arts"||sec==="mods")s.r=+b.dataset.chip;if(sec==="flip")s.t=b.dataset.chip;s.lim=60;const sl=main.querySelector(".chips").scrollLeft,sy=scrollY;section(sec,true);if(sec==="mods")scrollTo(0,sy);main.querySelector(".chips").scrollLeft=sl;main.querySelector(`[data-chip="${CSS.escape(b.dataset.chip)}"]`)?.focus({preventScroll:true})}
   else if(b.dataset.w){s.w=b.dataset.w;b.parentNode.querySelectorAll("button").forEach(z=>z.setAttribute("aria-pressed",z===b));list()}
   else if(b.dataset.all!==undefined){s.all=true;list()}
   else if(b.dataset.more!==undefined){s.lim+=60;list()}
   else if(b.dataset.del){deals=deals.filter(d=>String(d.t)!==b.dataset.del);mem.set("deals",deals);list()}
 });
 main.addEventListener("submit",x=>{x.preventDefault();const f=x.target,d=deals.find(d=>String(d.t)===f.dataset.sale),n=+f.elements[0].value;if(d&&n>0){d.s=n;mem.set("deals",deals);list()}});
-main.addEventListener("input",x=>{const k=x.target.dataset.f;if(!k)return;const s=st[sec];s[k]=x.target.value;s.lim=60;if(sec==="flip")mem.set("flip",{bud:s.bud,min:s.min,n:s.n,k:s.k,sc:s.sc});list()});
+main.addEventListener("input",x=>{const k=x.target.dataset.f;if(!k)return;const s=st[sec];s[k]=x.target.value;s.lim=60;if(sec==="mods"){if(k==="r"){list();main.querySelector('[data-f="r"]')?.focus({preventScroll:true})}else $("mres").innerHTML=V.mods.res();return}if(sec==="flip")mem.set("flip",{bud:s.bud,min:s.min,n:s.n,k:s.k,sc:s.sc});list()});
 dlg.addEventListener("cancel",x=>{x.preventDefault();leave()});
 dlg.addEventListener("click",x=>{if(x.target===dlg)return leave();const b=x.target.closest("button");if(!b||!it)return;const z=b.dataset;
   if(z.x!==undefined)leave();
@@ -255,7 +282,7 @@ let rw=innerWidth;addEventListener("resize",()=>{if(innerWidth===rw)return;rw=in
 // ---------- обновление ----------
 function ago(){const m=Math.max(0,Math.round((Date.now()-Date.parse(info.updated))/6e4));
   $("upd").textContent="Регион "+info.region+". Цены за "+new Date(info.updated).toLocaleString("ru-RU",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"})+(m<60?` (${m} мин. назад)`:m<2880?` (${Math.round(m/60)} ч. назад)`:` (${Math.round(m/1440)} дн. назад)`)+(m>360?". Они могли устареть, проверь лоты в игре.":".");
-  $("src").innerHTML=info.source==="api"?'Цены берутся из <a href="https://eapi.stalzone.com">официального API STALZONE</a> и обновляются примерно раз в 30 минут.':'Это стартовые цены с <a href="https://craftzone.drouz.com/auction">CraftZone</a> и <a href="https://stalzone.krum3l.dev">Stalzone Toolkit</a>. Автообновление ещё не включено.'}
+  $("src").innerHTML=info.source==="api"?'Цены берутся из <a href="https://eapi.stalzone.com">официального API STALZONE</a> и обновляются примерно раз в 30 минут.':'Это стартовые цены с <a href="https://craftzone.drouz.com/auction">CraftZone</a> и <a href="https://stalzone.krum3l.dev">Stalzone Toolkit</a>, протоартефакт с <a href="https://sccore.ru/auction">SC CORE</a>, модули и ядра с <a href="https://noomachine.com/auction">Noomachine</a> и <a href="https://waypointlab.ru">WaypointLab</a>. Автообновление ещё не включено.'}
 // Живые лоты «Топа» с Cloudflare. Адрес в <meta name="live">, пустой адрес выключает эту часть.
 const LIVE=document.querySelector('meta[name="live"]').content.trim();let live=null,liveAt=0;
 const liveOn=()=>!!live&&Date.now()-live.t<LIVE_MS;
@@ -278,9 +305,33 @@ function redraw(){
   if(sec==="flip"&&!it&&!document.activeElement?.dataset?.f){const o=document.activeElement?.dataset?.open;list();if(o)main.querySelector(`[data-open="${CSS.escape(o)}"]`)?.focus({preventScroll:true})}
 }
 setInterval(getLive,6e4);document.addEventListener("visibilitychange",getLive);
-async function refresh(){
-  try{const r=await fetch("prices.json?t="+Math.floor(Date.now()/3e5));if(!r.ok)throw 0;const j=await r.json();
-    if(!info.updated||j.updated>info.updated){const first=!info.updated;load(j);applyLive();if(first)route();else if(!it&&!main.contains(document.activeElement))section(sec,true)}ago()}
+// Порядок: сразу показываем цены с прошлого входа, затем грузим новый лёгкий файл, после него историю для графиков.
+const BOOT=document.querySelector('link[as="fetch"]')?.getAttribute("href")||"prices.json";let light="",bootUpd="";
+const box=async()=>{try{return await caches.open("sz-data")}catch{}};
+const keep=(k,t)=>box().then(c=>c?.put(k,new Response(t))).catch(()=>{});
+const kept=async k=>{const r=await(await box())?.match(k);return r?r.text():""};
+const busy=()=>!!it||main.contains(document.activeElement);
+function show(text,h){
+  const j=JSON.parse(text);if(h)for(const d of j.items){const x=h.items[d.id];if(!x)continue;if(x.w){for(const k in x.w)if(d.w?.[k])Object.assign(d.w[k],x.w[k])}else Object.assign(d,x)}
+  const first=!info.updated;load(j);applyLive();if(first)route();else if(it&&BY.has(it.d.id)&&!/INPUT/.test(document.activeElement?.tagName)){const y=dlg.scrollTop;it.d=BY.get(it.d.id);card();dlg.scrollTop=y}else if(!busy())section(sec,true);ago();
+}
+async function more(){ // история цен
+  const text=light,j=JSON.parse(text);if(!j.more)return;
+  let h=null;try{h=JSON.parse(await kept("hist.json"))}catch{}
+  if(h?.updated!==j.updated){const r=await fetch(FILES["hist.json"]&&j.updated===bootUpd?ver("hist.json"):"hist.json?t="+Date.now());if(!r.ok)return;const t=await r.text();h=JSON.parse(t);if(h.updated!==j.updated)return;keep("hist.json",t)}
+  if(light===text)show(text,h);
+}
+async function refresh(url){
+  try{let r=await fetch(url||BOOT.split("?")[0]+"?t="+Math.floor(Date.now()/3e5));if(!r.ok)r=await fetch("prices.json");if(!r.ok)throw new Error("HTTP "+r.status);
+    const t=await r.text(),u=JSON.parse(t).updated;if(url)bootUpd=u;if(!info.updated||u>info.updated||(url&&t!==light)){light=t;show(t);keep("fast.json",t);more().catch(console.error)}else ago()}
   catch(e){if(info.updated)return ago();$("upd").textContent="Цены не загрузились.";main.innerHTML=`<div class="empty"><p>Не удалось загрузить цены. Проверь интернет и попробуй ещё раз.</p><button class="go" onclick="location.reload()">Загрузить снова</button></div>`;console.error(e)}}
-refresh().then(getCat);setInterval(()=>document.hidden||refresh(),3e5);
+(async()=>{
+  const net=refresh(BOOT);
+  try{const t=await kept("fast.json");if(t&&!info.updated){light=t;show(t);more().catch(()=>{})}}catch(e){console.error(e)}
+  await net;const idle=window.requestIdleCallback||(f=>setTimeout(f,300));idle(()=>getCat().then(()=>loadMods()).catch(()=>{}));
+})();
+setInterval(()=>document.hidden||refresh(),3e5);
+// Вышла новая версия сайта: обновляем страницу, если человек ещё ничего не нажал, иначе когда он её свернёт.
+let used=false;for(const t of["pointerdown","keydown","wheel"])addEventListener(t,()=>{used=true},{passive:true});
+if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",e=>{if(e.data!=="new")return;if(!used)location.reload();else addEventListener("visibilitychange",()=>document.hidden&&location.reload(),{once:true})});
 if(location.protocol==="https:"&&"serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});

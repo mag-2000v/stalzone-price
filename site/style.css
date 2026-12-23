@@ -27,7 +27,7 @@ header{background:var(--blue);color:#fff}
 .my form{display:flex;flex-wrap:wrap;gap:8px}.my form input{width:150px}
 .logo{font:800 20px Tektur,Golos,sans-serif;color:#fff;text-decoration:none}
 #upd{margin:0;font-size:14px;color:#dbe5ff;max-width:none}
-nav{position:fixed;z-index:5;inset:auto 0 0;background:var(--p1);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);padding-bottom:env(safe-area-inset-bottom)}
+nav{position:fixed;z-index:5;inset:auto 0 0;background:var(--p1);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);padding-bottom:env(safe-area-inset-bottom)}
 nav a{color:var(--mute);text-decoration:none;font-size:13px;font-weight:600;display:grid;justify-items:center;align-content:center;gap:3px;height:64px;border-top:3px solid transparent;margin-top:-1px}
 nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 nav a[aria-current]{color:#fff;border-color:var(--sky);background:var(--p2)}
@@ -53,6 +53,8 @@ main.w{padding-block:26px 48px}
 @media(min-width:760px){.deal{grid-template-columns:52px minmax(0,1fr) minmax(0,1.5fr)}.deal .t{grid-column:3;grid-row:1/3;margin:0}}
 .topb+.topb{margin-top:36px}.topb h2{margin-bottom:6px}
 .sub{margin:28px 0 6px}
+.pl{grid-template-columns:minmax(0,1fr) auto}.pl:hover{background:none}.pl .m{line-height:1.35}.pl>.m:not(.r){align-self:start}.pl .r{max-width:150px;align-self:start}.pt{margin:26px 0 4px}
+.rt table{max-width:560px}.rt.tb table{font-size:15px}.rt.tb td,.rt.tb th{padding:7px 6px}.rt .on td{background:var(--p2)}.rt td:not(:first-child){font-family:Tektur,Golos,sans-serif;font-weight:600}
 .more{width:100%;margin-top:14px}.empty{background:var(--p1);padding:18px;border-radius:6px}.empty p:last-child{margin:0}
 .tip{padding:14px 0;border-bottom:1px solid #14244f}.tip h3{margin-bottom:4px}.tip p{margin:0}
 
@@ -77,3 +79,4 @@ details summary{cursor:pointer;color:var(--sky);min-height:44px;display:flex;ali
 .hr{display:flex;align-items:flex-end;gap:2px;height:120px;margin-top:12px}.hr i{flex:1;background:var(--blue);border-radius:4px 4px 0 0;min-height:2px}.hr i.top{background:var(--sky)}.hl{display:flex;justify-content:space-between}
 footer.w{border-top:1px solid #14244f;padding-block:24px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:379px){nav a{font-size:11.5px}.rt.tb table{font-size:13px}.rt.tb td,.rt.tb th{padding:7px 4px}}

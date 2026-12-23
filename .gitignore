@@ -5,3 +5,5 @@ site/watch.json
 desktop/app/live.mjs
 desktop/dist/
 desktop/node_modules/
+site/fast.json
+site/hist.json

@@ -37,8 +37,10 @@ jobs:
         run: node scripts/catalog.mjs
       - name: Выбрать вещи для проверки каждую минуту
         run: node scripts/watch.mjs
-      - name: Пометить версию файлов, чтобы браузеры не показывали старые
-        run: sed -i "s/style\.css\"/style.css?v=${GITHUB_SHA::8}\"/; s/app\.js\"/app.js?v=${GITHUB_SHA::8}\"/; s/rank\.js\"/rank.js?v=${GITHUB_SHA::8}\"/" site/index.html
+      - name: Разделить цены на быстрый файл и историю
+        run: node scripts/split.mjs
+      - name: Пометить версии файлов
+        run: node scripts/stamp.mjs site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

@@ -1,10 +1,34 @@
-// Сначала сеть, без интернета - последняя сохранённая копия.
-const C="price-v7",F=["./","style.css","app.js","rank.js","prices.json","catalog.json","icon-192.png",...["tektur","golos"].flatMap(f=>["latin","latin-ext","cyrillic"].map(s=>`fonts/${f}-${s}.woff2`))];
-self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F.map(x=>new Request(x,{cache:"no-cache"})))).then(()=>self.skipWaiting())));
-self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith("price-")&&x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
+// Всё, кроме цен, берём из памяти телефона сразу. Цены всегда спрашиваем у сети, без интернета показываем последние.
+const SHELL="price-v8",ICONS="price-icons",DATA="sz-data";
+const FONTS=["tektur","golos"].flatMap(f=>["latin","latin-ext","cyrillic"].map(s=>`fonts/${f}-${s}.woff2`));
+const used=html=>[...html.matchAll(/[\w.-]+\?v=\w+/g)].map(m=>m[0]).filter(x=>!/^(fast|hist)/.test(x));
+self.addEventListener("install",e=>e.waitUntil((async()=>{
+  const c=await caches.open(SHELL),r=await fetch("./",{cache:"no-cache"}),html=await r.clone().text();
+  await c.put("./",r);await c.addAll([...new Set(used(html)),...FONTS]);self.skipWaiting();
+})()));
+self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith("price-")&&x!==SHELL&&x!==ICONS).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
+async function first(cache,req,old){ // сначала память, потом сеть
+  const c=await caches.open(cache),hit=await c.match(req);if(hit)return hit;
+  try{const r=await fetch(req);if(r.ok){await c.put(req,r.clone());if(old)for(const k of await c.keys())if(new URL(k.url).pathname===new URL(req.url).pathname&&k.url!==req.url)c.delete(k)}return r}
+  catch(e){const any=await c.match(req,{ignoreSearch:true});if(any)return any;throw e}
+}
+// Страницу показываем из памяти сразу, свежую качаем фоном. Если изменился сам сайт, а не только цены, говорим об этом странице.
+const code=html=>html.replace(/(fast|hist|catalog|mods)\.json\?v=\w+/g,"");
+async function renew(c,old){
+  const r=await fetch("./",{cache:"no-cache"});if(!r.ok)return;const html=await r.clone().text(),before=await old.text();if(html===before)return;
+  const fresh=code(html)!==code(before);if(fresh)await c.addAll([...new Set(used(html))]);
+  await c.put("./",r);if(fresh)for(const w of await self.clients.matchAll())w.postMessage("new");
+}
+async function page(e){
+  const c=await caches.open(SHELL),hit=await c.match("./");if(!hit)return fetch(e.request);
+  e.waitUntil(renew(c,hit.clone()).catch(()=>{}));return hit;
+}
 self.addEventListener("fetch",e=>{
-  const u=new URL(e.request.url);
+  const u=new URL(e.request.url),f=u.pathname.split("/").pop();
   if(e.request.method!=="GET"||u.origin!==location.origin)return;
-  const key=u.origin+u.pathname;
-  e.respondWith(fetch(e.request.url,{cache:"no-cache"}).then(r=>{if(r.ok){const k=r.clone();e.waitUntil(caches.open(C).then(c=>c.put(key,k)));}return r;}).catch(()=>caches.match(key).then(r=>r||Response.error())));
+  if(e.request.mode==="navigate")return void e.respondWith(page(e));
+  if(u.pathname.includes("/ic/"))return void e.respondWith(first(ICONS,e.request));
+  if(f==="fast.json"||f==="hist.json")return void e.respondWith(fetch(e.request.url,{cache:"no-cache"}).catch(async()=>(await(await caches.open(DATA)).match(f))||Response.error()));
+  if(u.searchParams.has("v")||u.pathname.includes("/fonts/"))return void e.respondWith(first(SHELL,e.request,u.searchParams.has("v")));
+  e.respondWith(fetch(e.request).catch(async()=>(await caches.match(e.request,{ignoreSearch:true}))||Response.error()));
 });

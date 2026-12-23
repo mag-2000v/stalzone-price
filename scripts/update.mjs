@@ -1,11 +1,15 @@
 // Собирает цены аукциона STALZONE из официального API EXBO в site/prices.json.
 // Ключи берутся только из переменных окружения (GitHub Secrets), в файлы они не пишутся.
 import { readFile, writeFile } from "node:fs/promises";
+import { fit } from "./fit.mjs";
 
 const REGION = (process.env.REGION || "EU").toUpperCase();
 const API = process.env.API_URL || "https://eapi.stalzone.com";
 const LISTING = process.env.LISTING_URL || "https://raw.githubusercontent.com/EXBO-Studio/stalzone-database/main/global/listing.json";
-const OUT = process.env.OUT || "site/prices.json";
+const OUT = process.env.OUT || "site/prices.json", MODS_OUT = process.env.MODS_OUT || "site/mods.json";
+// Предметы, которых нет в базе EXBO, но которые продают на аукционе (протоартефакт, подарки и другие).
+const EXTRA = JSON.parse(await readFile(new URL("../data/extra.json", import.meta.url), "utf8"));
+const MODULE = "1pyq", MODULE_PAGES = 15;
 const { STALZONE_CLIENT_ID: ID, STALZONE_CLIENT_SECRET: SECRET, PREV_URL } = process.env;
 const DAY = 864e5, NOW = Date.now(), PAGE = 200, MAX_PAGES = 3, WORKERS = 3;
 const DEADLINE = NOW + 100 * 60e3;
@@ -50,14 +54,20 @@ async function api(path) {
   throw new Error("API не отвечает: " + path);
 }
 
+// Плюсы модуля лежат в additional.attributes: type 0 второй плюс, 1 минус, 2 главный плюс.
+const known = new Set(globalThis.MODS.map(m => m[0]));
+function plus(x) {
+  const L = Array.isArray(x.additional?.attributes) ? x.additional.attributes : [], by = t => L.find(a => (a?.type ?? 0) === t), a = by(0), d = by(1), c = by(2);
+  return a && d && c && [a, d, c].every(v => known.has(v.definitionId)) ? { a: a.definitionId, d: d.definitionId, c: c.definitionId, qc: c.quality ?? 0 } : null;
+}
 async function history(id) {
-  const rows = [];
-  for (let p = 0; p < MAX_PAGES; p++) {
+  const rows = [], pages = id === MODULE ? MODULE_PAGES : MAX_PAGES;
+  for (let p = 0; p < pages; p++) {
     const j = await api(`/${REGION}/auction/${id}/history?additional=true&limit=${PAGE}&offset=${p * PAGE}`);
     if (!j?.prices?.length) break;
     for (const x of j.prices) {
       const t = Date.parse(x.time), u = x.price / x.amount;
-      if (t > NOW - 14 * DAY && u > 0) rows.push({ t, u, a: x.amount, q: x.additional?.qlt ?? 0, l: x.additional?.ptn ?? 0 });
+      if (t > NOW - 14 * DAY && u > 0) rows.push({ t, u, a: x.amount, q: x.additional?.qlt ?? 0, l: x.additional?.ptn ?? 0, m: id === MODULE ? plus(x) : null });
     }
     if (Date.parse(j.prices.at(-1).time) < NOW - 14 * DAY || (p + 1) * PAGE >= j.total) break;
   }
@@ -117,6 +127,7 @@ async function build(o) {
   const it = { id, at: NOW, k: CATS[folder] || "Разное", ru: L.ru || L.en || id, en: L.en || id, i: o.icon, v: +(all.reduce((s, r) => s + r.a, 0) / days).toFixed(1) };
   const old = prevItems.get(id), lots = await lotsOf(id);
   countHours(all);
+  if (id === MODULE) modRows = all.filter(r => r.m && r.q < 6).map(r => ({ g: REGION, s: "sale", q: r.q, p: r.u, ...r.m }));
   if (!art) {
     [it.p, it.n] = price(base); it.c = change(base); it.b = 0;
     for (const x of lots) if (x.l === 0 && (!it.b || x.u < it.b)) it.b = x.u;
@@ -132,6 +143,9 @@ async function build(o) {
 }
 
 const listing = await (await fetch(LISTING, { signal: AbortSignal.timeout(60000) })).json();
+{ const have = new Set(listing.map(o => o.data.split("/").pop().replace(".json", "")));
+  for (const [id, ru, en] of [...EXTRA.sold, ...EXTRA.maybe]) if (!have.has(id)) listing.push({ data: `/items/other/${id}.json`, icon: `/icons/other/x/${id}.png`, name: { lines: { ru, en: en || ru } } }); }
+let modRows = [];
 let queue = listing.filter(o => !["PERSONAL_ON_GET", "PERSONAL_DROP_ON_GET"].includes(o.status?.state));
 // Предметы без продаж проверяем раз в сутки, чтобы не тратить лимит API.
 const dead = new Set(new Date(NOW).getUTCHours() < 1 ? [] : prev.dead || []);
@@ -152,4 +166,13 @@ const have = new Set(items.map(i => i.id));
 for (const d of failed) { const old = prev.items.find(i => d.endsWith("/" + i.id + ".json")); if (old && !have.has(old.id)) items.push(old); }
 items.sort((a, b) => a.id < b.id ? -1 : 1);
 await writeFile(OUT, JSON.stringify({ updated: new Date().toISOString(), region: REGION, source: "api", hours: hours.some(Boolean) ? hours : null, items, dead: [...newDead] }));
+// Сколько дают за каждый плюс модуля. Пока продаж мало, остаётся прошлый расчёт.
+if (modRows.length >= 150) {
+  const { shift, ...r } = fit(modRows);
+  await writeFile(MODS_OUT, JSON.stringify({ updated: new Date().toISOString(), region: REGION, source: "api", sales: modRows.length, ...r }));
+  console.log(`Модули: расчёт по ${modRows.length} продажам.`);
+} else {
+  if (PREV_URL) try { const r = await fetch(PREV_URL.replace("prices.json", "mods.json"), { signal: AbortSignal.timeout(20000) }); if (r.ok) { const live = await r.json(); if (live.base && live.updated > JSON.parse(await readFile(MODS_OUT, "utf8")).updated) await writeFile(MODS_OUT, JSON.stringify(live)); } } catch {}
+  console.log(`Модули: продаж с плюсами только ${modRows.length}, остаётся прошлый расчёт.`);
+}
 console.log(`Готово: ${items.length} предметов с ценами, ошибок ${failed.length}, запросов ${calls}.`);

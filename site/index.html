@@ -4,6 +4,8 @@
 <meta name="description" content="Цены аукциона STALZONE (STALCRAFT), регион EU: артефакты по редкости и заточке, колебания цен, раздел для перекупа и учёт своих сделок.">
 <meta name="theme-color" content="#2352f5">
 <meta name="live" content="">
+<meta name="files" content="">
+<link rel="preload" href="fast.json" as="fetch" crossorigin>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
 </head><body>
@@ -12,11 +14,12 @@
 <a href="#/price" data-s="price"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Прайс</a>
 <a href="#/arts" data-s="arts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15l4-6 4 5 4-9 6 10"/></svg>Артефакты</a>
 <a href="#/flip" data-s="flip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg>Перекуп</a>
+<a href="#/mods" data-s="mods"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>Модули</a>
 <a href="#/deals" data-s="deals"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v11H4zM9 8V5h6v3"/></svg>Сделки</a>
 </nav><p id="upd" role="status">Загружаю цены…</p></div></header>
 <div id="inst" class="w" hidden><p>Поставь прайс на телефон как приложение</p><a class="go" href="#/install">Установить</a><button data-noinst aria-label="Скрыть">✕</button></div>
 <main class="w" id="main"></main>
-<footer class="w m"><p id="src"></p><p id="tophone"><a href="#/install">Установить на телефон</a></p><p>Названия и иконки взяты из <a href="https://github.com/EXBO-Studio/stalzone-database">официальной базы EXBO</a>. Сайт фанатский, с EXBO не связан. Комиссия аукциона принята за 5%.</p></footer>
+<footer class="w m"><p id="src"></p><p id="tophone"><a href="#/install">Установить на телефон</a></p><p>Названия и иконки взяты из <a href="https://github.com/EXBO-Studio/stalzone-database">официальной базы EXBO</a>, часть иконок из <a href="https://github.com/oarer/sc-db">sc-db</a> (CC BY-NC-ND 4.0). Сайт фанатский, с EXBO не связан. Комиссия аукциона принята за 5%.</p></footer>
 <dialog id="dlg" aria-labelledby="dt"></dialog>
 <script src="rank.js"></script>
 <script src="app.js"></script>
