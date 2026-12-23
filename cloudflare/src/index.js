@@ -1,7 +1,8 @@
-// Каждые 2 минуты обновляет самые дешёвые лоты вещей из «Топа».
-// Всё рассчитано на бесплатный тариф Cloudflare: не больше 31 запроса за запуск (лимит 50),
-// одна запись в KV за запуск, то есть 720 в день (лимит 1000).
-const MAIN = 24, EXTRA = 6, PARALLEL = 6, MAX_CHARS = 450_000, KEY = "live";
+// Каждую минуту обновляет самые дешёвые лоты вещей из «Топа».
+// Всё рассчитано на бесплатный тариф Cloudflare: до 47 запросов за запуск вместе с базой (лимит 50),
+// одна запись в базу D1 за запуск, то есть 1440 в день (лимит 100 000). В KV столько записей бесплатно нельзя.
+const MAIN = 24, EXTRA = 20, PARALLEL = 6, MAX_CHARS = 450_000, KEY = "live";
+const TABLE = "CREATE TABLE IF NOT EXISTS live (k TEXT PRIMARY KEY, v TEXT NOT NULL)", READ = "SELECT v FROM live WHERE k = ?";
 const round = n => Math.max(1, Math.round(n));
 
 // Самый дешёвый выкуп по каждому варианту. Для артефактов ключ "качество_заточка", для остальных пустая строка.
@@ -21,17 +22,17 @@ export function cheapest(lots, art) {
 // start: с какой вещи начать, если прошлый запуск остановился на полпути из-за больших ответов.
 export function pick(watch, cursor, start = 0) {
   const top = watch.slice(0, MAIN), s = start % (top.length || 1), main = top.slice(s).concat(top.slice(0, s)), rest = watch.slice(MAIN);
-  if (!rest.length) return { list: main, next: 0 };
+  if (!rest.length) return main;
   const from = cursor % rest.length, n = Math.min(EXTRA, rest.length);
-  return { list: main.concat(Array.from({ length: n }, (_, i) => rest[(from + i) % rest.length])), next: (from + n) % rest.length };
+  return main.concat(Array.from({ length: n }, (_, i) => rest[(from + i) % rest.length]));
 }
 
 export async function update(env, now = Date.now()) {
   if (!env.STALZONE_CLIENT_ID || !env.STALZONE_CLIENT_SECRET) return "Нет ключей STALZONE_CLIENT_ID и STALZONE_CLIENT_SECRET";
   const r = await fetch(env.WATCH_URL, { signal: AbortSignal.timeout(10000) });
   if (!r.ok) return "Список вещей не загрузился: HTTP " + r.status;
-  const { items: watch } = await r.json(), prev = (await env.LIVE.get(KEY, "json")) || { items: {}, cursor: 0 };
-  const { list, next } = pick(watch, prev.cursor || 0, prev.start || 0), items = {}, ids = new Set(watch.map(w => w[0]));
+  const { items: watch } = await r.json(), saved = await env.DB.batch([env.DB.prepare(TABLE), env.DB.prepare(READ).bind(KEY)]);
+  const prev = JSON.parse(saved[1].results[0]?.v || '{"items":{}}'), list = pick(watch, prev.cursor || 0, prev.start || 0), items = {}, ids = new Set(watch.map(w => w[0]));
   for (const id in prev.items) if (ids.has(id)) items[id] = prev.items[id];
   const headers = { "Client-Id": env.STALZONE_CLIENT_ID, "Client-Secret": env.STALZONE_CLIENT_SECRET };
   let i = 0, stop = "", chars = 0, ok = 0, start = 0;
@@ -52,16 +53,19 @@ export async function update(env, now = Date.now()) {
     }
   }));
   if (!ok) return stop || "API не отвечает";
-  await env.LIVE.put(KEY, JSON.stringify({ updated: new Date(now).toISOString(), region: env.REGION, cursor: ok > MAIN ? next : prev.cursor || 0, start, items }));
+  // Очередь остальных вещей сдвигаем ровно на столько, сколько успели проверить.
+  const cursor = ((prev.cursor || 0) + Math.max(0, ok - MAIN)) % Math.max(1, watch.length - MAIN);
+  await env.DB.prepare("INSERT INTO live (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v").bind(KEY, JSON.stringify({ updated: new Date(now).toISOString(), region: env.REGION, cursor, start, items })).run();
   return `Обновлено вещей: ${ok}${stop ? ". " + stop : ""}`;
 }
 
 export default {
   async scheduled(event, env, ctx) { console.log(await update(env)); },
   async fetch(req, env) {
-    const h = { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=45" };
+    const h = { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=20" };
     if (req.method !== "GET" && req.method !== "HEAD") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
     if (new URL(req.url).pathname !== "/") return new Response("{}", { status: 404, headers: h });
-    return new Response((await env.LIVE.get(KEY)) || '{"items":{}}', { headers: h });
+    const v = await env.DB.prepare(READ).bind(KEY).first("v").catch(() => null); // до первого запуска таблицы ещё нет
+    return new Response(v || '{"items":{}}', { headers: h });
   },
 };

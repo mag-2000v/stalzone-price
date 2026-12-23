@@ -72,8 +72,8 @@ let sec="";
 
 const perTxt=x=>x>=1?"≈"+nf(Math.round(x))+" в день":"≈"+nf(Math.max(1,Math.round(x*7)))+" в неделю";
 const mins=t=>{const m=Math.max(0,Math.round((Date.now()-t)/6e4));return m?m+" мин. назад":"только что"};
-const age=()=>{if(liveOn())return`<p class="m"><span class="u">Лоты проверены ${mins(live.t)}.</span> Главные вещи обновляются каждые 2 минуты, остальные реже.</p>`;const h=(Date.now()-Date.parse(info.updated))/36e5;return h>1?`<p class="warn">Лоты собраны ${h<48?pl(Math.round(h),"час","часа","часов"):pl(Math.round(h/24),"день","дня","дней")} назад. Самые выгодные могли уже купить.</p>`:""};
-const ageAll=()=>liveOn()?`<p class="m">Вещи из «Топа» проверяются каждые 2 минуты, остальные раз в 2 часа. У свежих лотов написано, когда их проверили.</p>`:age();
+const age=()=>{if(liveOn())return`<p class="m"><span class="u">Лоты проверены ${mins(live.t)}.</span> Главные вещи обновляются каждую минуту, остальные по очереди.</p>`;const h=(Date.now()-Date.parse(info.updated))/36e5;return h>1?`<p class="warn">Лоты собраны ${h<48?pl(Math.round(h),"час","часа","часов"):pl(Math.round(h/24),"день","дня","дней")} назад. Самые выгодные могли уже купить.</p>`:""};
+const ageAll=()=>liveOn()?`<p class="m">Вещи из «Топа» проверяются каждую минуту или чуть реже, остальные примерно раз в полчаса. У свежих лотов написано, когда их проверили.</p>`:age();
 const V={
 price:{
   shell(){const s=st.price;return`<div class="head"><h1>За сколько продавать</h1><p>Нажми на предмет: увидишь цену, прибыль и до какой суммы его выгодно брать.</p></div>
@@ -217,7 +217,7 @@ let rw=innerWidth;addEventListener("resize",()=>{if(innerWidth===rw)return;rw=in
 // ---------- обновление ----------
 function ago(){const m=Math.max(0,Math.round((Date.now()-Date.parse(info.updated))/6e4));
   $("upd").textContent="Регион "+info.region+". Цены за "+new Date(info.updated).toLocaleString("ru-RU",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"})+(m<60?` (${m} мин. назад)`:m<2880?` (${Math.round(m/60)} ч. назад)`:` (${Math.round(m/1440)} дн. назад)`)+(m>360?". Они могли устареть, проверь лоты в игре.":".");
-  $("src").innerHTML=info.source==="api"?'Цены берутся из <a href="https://eapi.stalzone.com">официального API STALZONE</a> и обновляются примерно раз в 2 часа.':'Это стартовые цены с <a href="https://craftzone.drouz.com/auction">CraftZone</a> и <a href="https://stalzone.krum3l.dev">Stalzone Toolkit</a>. Автообновление ещё не включено.'}
+  $("src").innerHTML=info.source==="api"?'Цены берутся из <a href="https://eapi.stalzone.com">официального API STALZONE</a> и обновляются примерно раз в 30 минут.':'Это стартовые цены с <a href="https://craftzone.drouz.com/auction">CraftZone</a> и <a href="https://stalzone.krum3l.dev">Stalzone Toolkit</a>. Автообновление ещё не включено.'}
 // Живые лоты «Топа» с Cloudflare. Адрес в <meta name="live">, пустой адрес выключает эту часть.
 const LIVE=document.querySelector('meta[name="live"]').content.trim();let live=null,liveAt=0;
 const liveOn=()=>!!live&&Date.now()-live.t<LIVE_MS;
@@ -228,14 +228,14 @@ function applyLive(){
     if(d.w){for(const k in d.w)set(d.w[k],x.b[k])}else set(d,x.b[""])}
 }
 async function getLive(){
-  if(!LIVE||document.hidden||!info.updated||(sec!=="flip"&&!it)||Date.now()-liveAt<6e4)return;liveAt=Date.now();
+  if(!LIVE||document.hidden||!info.updated||(sec!=="flip"&&!it)||Date.now()-liveAt<4e4)return;liveAt=Date.now();
   try{const r=await fetch(LIVE);if(!r.ok)throw 0;const j=await r.json();if(!j.updated)return;live={t:Date.parse(j.updated),items:j.items};applyLive()}catch{}
   if(sec==="flip"&&!it&&!document.activeElement?.dataset?.f){const o=document.activeElement?.dataset?.open;list();if(o)main.querySelector(`[data-open="${CSS.escape(o)}"]`)?.focus({preventScroll:true})}
 }
-setInterval(getLive,12e4);document.addEventListener("visibilitychange",getLive);
+setInterval(getLive,6e4);document.addEventListener("visibilitychange",getLive);
 async function refresh(){
   try{const r=await fetch("prices.json?t="+Math.floor(Date.now()/3e5));if(!r.ok)throw 0;const j=await r.json();
     if(!info.updated||j.updated>info.updated){const first=!info.updated;load(j);applyLive();if(first)route();else if(!it&&!main.contains(document.activeElement))section(sec,true)}ago()}
   catch(e){if(info.updated)return ago();$("upd").textContent="Цены не загрузились.";main.innerHTML=`<div class="empty"><p>Не удалось загрузить цены. Проверь интернет и попробуй ещё раз.</p><button class="go" onclick="location.reload()">Загрузить снова</button></div>`;console.error(e)}}
-refresh();setInterval(()=>document.hidden||refresh(),6e5);
+refresh();setInterval(()=>document.hidden||refresh(),3e5);
 if(location.protocol==="https:"&&"serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});

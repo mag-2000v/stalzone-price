@@ -9,6 +9,10 @@ const OUT = process.env.OUT || "site/prices.json";
 const { STALZONE_CLIENT_ID: ID, STALZONE_CLIENT_SECRET: SECRET, PREV_URL } = process.env;
 const DAY = 864e5, NOW = Date.now(), PAGE = 200, MAX_PAGES = 3, WORKERS = 3;
 const DEADLINE = NOW + 100 * 60e3;
+// Лимит API общий с воркером Cloudflare, поэтому берём не больше 300 запросов в минуту.
+const GAP = +(process.env.GAP_MS || 200);
+// Редкие предметы (меньше продажи в день) обновляем раз в 3 часа, остальные каждый запуск.
+const RARE_MS = 3 * 36e5;
 
 const CATS = { weapon: "Оружие", armor: "Броня", artefact: "Артефакты", attachment: "Обвесы и снаряжение", backpacks: "Обвесы и снаряжение", containers: "Обвесы и снаряжение", device: "Обвесы и снаряжение", weapon_modules: "Обвесы и снаряжение", misc: "Ресурсы", supply: "Еда и медицина", medicine: "Еда и медицина", bullet: "Патроны и гранаты", grenade: "Патроны и гранаты", cosmetics: "Облики", other: "Разное" };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -27,11 +31,12 @@ if (!ID || !SECRET) {
   process.exit(0);
 }
 
-let pausedUntil = 0;
+let pausedUntil = 0, slot = 0, calls = 0;
 async function api(path) {
   for (let n = 0; n < 8; n++) {
     if (Date.now() > DEADLINE) throw new Error("Не хватило времени на сбор цен");
     while (Date.now() < pausedUntil) await sleep(pausedUntil - Date.now() + 50);
+    slot = Math.max(slot + GAP, Date.now()); await sleep(slot - Date.now()); calls++;
     let r;
     try { r = await fetch(API + path, { headers: { "Client-Id": ID, "Client-Secret": SECRET }, signal: AbortSignal.timeout(30000) }); }
     catch { await sleep(1000 * 2 ** Math.min(n, 5)); continue; }
@@ -102,11 +107,13 @@ async function lotsOf(id) {
 
 async function build(o) {
   const id = o.data.split("/").pop().replace(".json", ""), folder = o.data.split("/")[2], L = o.name?.lines || {};
+  const was = prevItems.get(id);
+  if (was?.at && was.v < 1 && NOW - was.at < RARE_MS && PREV_D0 === D0) return { id, it: was };
   const all = await history(id);
   if (!all.length) return { id };
   const art = folder === "artefact", plain = all.filter(r => r.l === 0), base = !art && plain.length ? plain : all;
   const days = Math.max(1, (NOW - Math.min(...all.map(r => r.t))) / DAY);
-  const it = { id, k: CATS[folder] || "Разное", ru: L.ru || L.en || id, en: L.en || id, i: o.icon, v: +(all.reduce((s, r) => s + r.a, 0) / days).toFixed(1) };
+  const it = { id, at: NOW, k: CATS[folder] || "Разное", ru: L.ru || L.en || id, en: L.en || id, i: o.icon, v: +(all.reduce((s, r) => s + r.a, 0) / days).toFixed(1) };
   const old = prevItems.get(id), lots = await lotsOf(id);
   countHours(all);
   if (!art) {
@@ -126,7 +133,7 @@ async function build(o) {
 const listing = await (await fetch(LISTING, { signal: AbortSignal.timeout(60000) })).json();
 let queue = listing.filter(o => !["PERSONAL_ON_GET", "PERSONAL_DROP_ON_GET"].includes(o.status?.state));
 // Предметы без продаж проверяем раз в сутки, чтобы не тратить лимит API.
-const dead = new Set(new Date(NOW).getUTCHours() < 2 ? [] : prev.dead || []);
+const dead = new Set(new Date(NOW).getUTCHours() < 1 ? [] : prev.dead || []);
 queue = queue.filter(o => !dead.has(o.data.split("/").pop().replace(".json", "")));
 const total = queue.length, items = [], failed = [], newDead = new Set(dead);
 console.log(`Регион ${REGION}, предметов к проверке: ${total}`);
@@ -144,4 +151,4 @@ const have = new Set(items.map(i => i.id));
 for (const d of failed) { const old = prev.items.find(i => d.endsWith("/" + i.id + ".json")); if (old && !have.has(old.id)) items.push(old); }
 items.sort((a, b) => a.id < b.id ? -1 : 1);
 await writeFile(OUT, JSON.stringify({ updated: new Date().toISOString(), region: REGION, source: "api", hours: hours.some(Boolean) ? hours : null, items, dead: [...newDead] }));
-console.log(`Готово: ${items.length} предметов с ценами, ошибок ${failed.length}.`);
+console.log(`Готово: ${items.length} предметов с ценами, ошибок ${failed.length}, запросов ${calls}.`);

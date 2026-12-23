@@ -4,8 +4,8 @@
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
-  "triggers": { "crons": ["*/2 * * * *"] },
-  "kv_namespaces": [{ "binding": "LIVE" }],
+  "triggers": { "crons": ["* * * * *"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "stalzone-live" }],
   "vars": {
     "REGION": "EU",
     "API_URL": "https://eapi.stalzone.com",

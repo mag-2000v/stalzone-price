@@ -1,7 +1,7 @@
 name: Обновить цены
 on:
   schedule:
-    - cron: "17 */2 * * *" # каждые 2 часа
+    - cron: "7,37 * * * *" # каждые 30 минут
   workflow_dispatch:
   push:
     branches: [main]
@@ -33,7 +33,7 @@ jobs:
           STALZONE_CLIENT_SECRET: ${{ secrets.STALZONE_CLIENT_SECRET }}
           REGION: EU
           PREV_URL: ${{ steps.pages.outputs.base_url }}/prices.json
-      - name: Выбрать вещи для проверки каждые 2 минуты
+      - name: Выбрать вещи для проверки каждую минуту
         run: node scripts/watch.mjs
       - name: Пометить версию файлов, чтобы браузеры не показывали старые
         run: sed -i "s/style\.css\"/style.css?v=${GITHUB_SHA::8}\"/; s/app\.js\"/app.js?v=${GITHUB_SHA::8}\"/; s/rank\.js\"/rank.js?v=${GITHUB_SHA::8}\"/" site/index.html

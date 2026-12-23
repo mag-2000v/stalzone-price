@@ -6,7 +6,7 @@
   "devDependencies": { "wrangler": "^4.139.0" },
   "cloudflare": {
     "bindings": {
-      "LIVE": { "description": "Хранилище для свежих лотов. Создастся само." },
+      "DB": { "description": "База для свежих лотов. Создастся сама." },
       "STALZONE_CLIENT_ID": { "description": "ID приложения от бота EXBO" },
       "STALZONE_CLIENT_SECRET": { "description": "Секрет приложения от бота EXBO. Никому его не показывай." }
     }

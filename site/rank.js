@@ -41,8 +41,8 @@ function prep(D){
 }
 const cnt=(d,v)=>d.w?v.n:v.n||Math.round((d.v||0)*14);
 const variants=D=>D.flatMap(d=>d.w?Object.entries(d.w).map(([k,v])=>[d,k,v]):[[d,"",d]]);
-// Главные вещи проверяются каждые 2 минуты, остальные по очереди примерно раз в 16 минут.
-const LIVE_MS=10*6e4,fresh=(d,now=Date.now())=>!!d.bt&&now-d.bt<25*6e4;
+// Главные вещи проверяются каждую минуту, остальные по очереди, обычно за несколько минут.
+const LIVE_MS=10*6e4,fresh=(d,now=Date.now())=>!!d.bt&&now-d.bt<15*6e4;
 // Рейтинг. w: ключ из WL. live: брать в «Взять сейчас» только вещи с недавно проверенными лотами.
 function topList(D,{w="all",hasQ=false,live=false,min=8,nowN=10,runN=15}={}){
   const[,,from,to]=WL.find(x=>x[0]===w)||WL[0],fit=x=>x>from&&x<=to,only=(L,n)=>{const c={};return L.filter(x=>(c[x.d.id]=(c[x.d.id]||0)+1)<=n)};
@@ -53,7 +53,7 @@ function topList(D,{w="all",hasQ=false,live=false,min=8,nowN=10,runN=15}={}){
   const run=only(good.map(([d,k,v])=>{const buy=v.p*NET/1.1,pd=perDay(d,v),c=chg(d,v),sr=v.q?share(v,buy):null;return{d,k,v,buy,pd,c,sr,g:v.p*NET-buy,sc:hasQ?(v.p*NET-buy)*Math.min(5,pd*(sr||0)):v.p*pd}}).filter(x=>fit(x.buy)&&x.pd>=1&&(x.c??0)>=-5&&(!hasQ||x.sr>=.05)).sort((a,b)=>b.sc-a.sc),1).slice(0,runN);
   return{now,run};
 }
-// Какие вещи проверять каждые 2 минуты: сначала главный «Топ», потом остальные суммы и запасные.
+// Какие вещи проверять каждую минуту: сначала главный «Топ», потом остальные суммы и запасные.
 function watchList(D,hasQ,max=70){
   const ids=new Map,add=L=>L.forEach(x=>ids.set(x.d.id,x.d.w?1:0)),all=topList(D,{hasQ});
   const half=(a,b)=>{for(let i=0;i<Math.max(a.length,b.length);i++){if(a[i])add([a[i]]);if(b[i])add([b[i]])}};
