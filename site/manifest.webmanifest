@@ -32,5 +32,34 @@
    "type": "image/png",
    "purpose": "maskable"
   }
+ ],
+ "id": "/stalzone-price/",
+ "description": "Цены аукциона STALZONE EU, артефакты по редкости и заточке, раздел для перекупа.",
+ "categories": [
+  "games",
+  "utilities"
+ ],
+ "screenshots": [
+  {
+   "src": "shot-1.png",
+   "sizes": "780x1688",
+   "type": "image/png",
+   "form_factor": "narrow",
+   "label": "Топ для перекупа"
+  },
+  {
+   "src": "shot-2.png",
+   "sizes": "780x1688",
+   "type": "image/png",
+   "form_factor": "narrow",
+   "label": "Редкость и заточка"
+  },
+  {
+   "src": "shot-3.png",
+   "sizes": "780x1688",
+   "type": "image/png",
+   "form_factor": "narrow",
+   "label": "Прайс"
+  }
  ]
 }

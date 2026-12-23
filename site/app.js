@@ -158,8 +158,23 @@ function tips(){
     h=`<div class="tip"><h3>Больше всего покупают с ${bi}:00 до ${(bi+3)%24}:00</h3><p>На эти 3 часа приходится ${Math.round(bs/tot*100)}% продаж. Время твоё, местное. Выставляй лот к этому времени, а дешёвые ищи, когда покупателей мало.</p><div class="hr" role="img" aria-label="Продажи по часам, больше всего с ${bi} до ${(bi+3)%24} часов">${L.map((x,i)=>`<i class="${(i-bi+24)%24<3?"top":""}" style="height:${x/mx*100}%" title="${i}:00, ${(x/tot*100).toFixed(1)}% продаж"></i>`).join("")}</div><div class="hl m"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>23:00</span></div></div>`}
   return h+T.map(([a,b])=>`<div class="tip"><h3>${a}</h3><p>${b}</p></div>`).join("");
 }
+// ---------- установка на телефон ----------
+let ask=null;const UA=navigator.userAgent,isIOS=/iPhone|iPad|iPod/.test(UA)||(/Mac/.test(UA)&&navigator.maxTouchPoints>1),installed=()=>matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+V.install={
+  shell(){return`<div class="head"><h1>Прайс на телефон</h1><p>Ставится за пару секунд, места почти не занимает. Откроется своей иконкой и покажет последние цены даже без интернета.</p></div><div id="out"></div>`},
+  list(){
+    if(installed())return`<div class="empty"><p class="u">Приложение уже установлено, ты сейчас в нём.</p><p><a href="#/price">Открыть прайс</a></p></div>`;
+    const steps=L=>`<ol class="steps">${L.map(x=>`<li>${x}</li>`).join("")}</ol>`;
+    if(isIOS)return`<div class="empty"><h2>На iPhone</h2>${steps(["Открой эту страницу в Safari.","Нажми «Поделиться»: квадрат со стрелкой вверх.","Выбери «На экран „Домой“» и нажми «Добавить»."])}</div>${linkBox()}`;
+    return`<div class="empty">${ask?`<button class="go inst" data-install>Установить</button><p class="m">Телефон спросит ещё раз, нажми «Установить».</p>`:`<h2>На Android</h2>${steps(["Открой эту страницу в Chrome. В Telegram и других приложениях кнопки установки нет.","Если вверху не появилась кнопка «Установить», нажми меню с тремя точками справа сверху.","Выбери «Установить приложение» или «Добавить на главный экран»."])}`}</div>${linkBox()}`}
+};
+const linkBox=()=>`<div class="act"><button data-link>Скопировать ссылку</button></div><p class="m">Открой её в браузере телефона или отправь другу.</p><p id="lm" class="m" role="status"></p>`;
+const banner=()=>{$("inst").hidden=installed()||sec==="install"||mem.get("noinst",false)||!matchMedia("(max-width:759px)").matches};
+addEventListener("beforeinstallprompt",e=>{e.preventDefault();ask=e;if(sec==="install")list()});
+addEventListener("appinstalled",()=>{ask=null;$("inst").hidden=true;if(sec==="install")$("out").innerHTML=`<div class="empty"><p class="u">Готово. Иконка «Прайс SZ» появится на главном экране.</p></div>`});
+$("inst").addEventListener("click",e=>{if(e.target.closest("[data-noinst]")){mem.set("noinst",true);$("inst").hidden=true}});
 const list=()=>{$("out").innerHTML=V[sec].list()};
-function section(s,force){if(s===sec&&!force)return;const y=s!==sec;sec=s;document.querySelectorAll("nav a").forEach(a=>a.dataset.s===s?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current"));main.innerHTML=V[s].shell();list();if(y)scrollTo(0,0);getLive()}
+function section(s,force){if(s===sec&&!force)return;const y=s!==sec;sec=s;document.querySelectorAll("nav a").forEach(a=>a.dataset.s===s?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current"));main.innerHTML=V[s].shell();list();if(y)scrollTo(0,0);banner();getLive()}
 
 // ---------- карточка предмета ----------
 let it=null; // {d,k,mode,buy,sell,cnt}
@@ -196,6 +211,8 @@ function route(){const[a,b,c]=location.hash.replace(/^#\/?/,"").split("/");if(a=
 addEventListener("hashchange",route);
 document.addEventListener("click",x=>{const o=x.target.closest("[data-open]");if(o){from=!dlg.open;location.hash="#/item/"+o.dataset.open}});
 main.addEventListener("click",x=>{const b=x.target.closest("button");if(!b)return;const s=st[sec];
+  if(b.dataset.install!==undefined){const a=ask;ask=null;a?.prompt();a?.userChoice.then(()=>sec==="install"&&!installed()&&list());return}
+  if(b.dataset.link!==undefined){const u=location.origin+location.pathname+"#/install";(navigator.clipboard?.writeText(u)||Promise.reject()).then(()=>$("lm").textContent="Ссылка скопирована.",()=>$("lm").textContent=u);return}
   if(b.dataset.chip!==undefined){if(sec==="price")s.k=b.dataset.chip;if(sec==="arts")s.r=+b.dataset.chip;if(sec==="flip")s.t=b.dataset.chip;s.lim=60;const sl=main.querySelector(".chips").scrollLeft;section(sec,true);main.querySelector(".chips").scrollLeft=sl;main.querySelector(`[data-chip="${CSS.escape(b.dataset.chip)}"]`)?.focus({preventScroll:true})}
   else if(b.dataset.w){s.w=b.dataset.w;b.parentNode.querySelectorAll("button").forEach(z=>z.setAttribute("aria-pressed",z===b));list()}
   else if(b.dataset.more!==undefined){s.lim+=60;list()}
