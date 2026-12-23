@@ -18,8 +18,9 @@ export function cheapest(lots, art) {
 }
 
 // Первые MAIN вещей проверяем каждый раз, остальные по очереди.
-export function pick(watch, cursor) {
-  const main = watch.slice(0, MAIN), rest = watch.slice(MAIN);
+// start: с какой вещи начать, если прошлый запуск остановился на полпути из-за больших ответов.
+export function pick(watch, cursor, start = 0) {
+  const top = watch.slice(0, MAIN), s = start % (top.length || 1), main = top.slice(s).concat(top.slice(0, s)), rest = watch.slice(MAIN);
   if (!rest.length) return { list: main, next: 0 };
   const from = cursor % rest.length, n = Math.min(EXTRA, rest.length);
   return { list: main.concat(Array.from({ length: n }, (_, i) => rest[(from + i) % rest.length])), next: (from + n) % rest.length };
@@ -30,10 +31,10 @@ export async function update(env, now = Date.now()) {
   const r = await fetch(env.WATCH_URL, { signal: AbortSignal.timeout(10000) });
   if (!r.ok) return "Список вещей не загрузился: HTTP " + r.status;
   const { items: watch } = await r.json(), prev = (await env.LIVE.get(KEY, "json")) || { items: {}, cursor: 0 };
-  const { list, next } = pick(watch, prev.cursor || 0), items = {}, ids = new Set(watch.map(w => w[0]));
+  const { list, next } = pick(watch, prev.cursor || 0, prev.start || 0), items = {}, ids = new Set(watch.map(w => w[0]));
   for (const id in prev.items) if (ids.has(id)) items[id] = prev.items[id];
   const headers = { "Client-Id": env.STALZONE_CLIENT_ID, "Client-Secret": env.STALZONE_CLIENT_SECRET };
-  let i = 0, stop = "", chars = 0, ok = 0;
+  let i = 0, stop = "", chars = 0, ok = 0, start = 0;
   await Promise.all(Array.from({ length: PARALLEL }, async () => {
     while (i < list.length && !stop) {
       const [id, art] = list[i++];
@@ -42,7 +43,7 @@ export async function update(env, now = Date.now()) {
         if ([401, 403, 429].includes(q.status)) { stop = "API ответил HTTP " + q.status; await q.body?.cancel(); break; }
         if (!q.ok) { await q.body?.cancel(); continue; }
         const t = await q.text();
-        if ((chars += t.length) > MAX_CHARS) { stop = "Слишком большой ответ, остальное в следующий раз"; break; }
+        if ((chars += t.length) > MAX_CHARS) { if (!stop) start = ok < MAIN ? ((prev.start || 0) + ok) % MAIN : 0; stop = "Слишком большой ответ, остальное в следующий раз"; break; }
         const j = JSON.parse(t);
         // f: 1, если пришли все лоты. Тогда вариант без цены значит, что его сейчас не продают.
         items[id] = { t: now, b: cheapest(j.lots, art), f: (j.total ?? Infinity) <= (j.lots?.length || 0) ? 1 : 0 };
@@ -51,7 +52,7 @@ export async function update(env, now = Date.now()) {
     }
   }));
   if (!ok) return stop || "API не отвечает";
-  await env.LIVE.put(KEY, JSON.stringify({ updated: new Date(now).toISOString(), region: env.REGION, cursor: next, items }));
+  await env.LIVE.put(KEY, JSON.stringify({ updated: new Date(now).toISOString(), region: env.REGION, cursor: ok > MAIN ? next : prev.cursor || 0, start, items }));
   return `Обновлено вещей: ${ok}${stop ? ". " + stop : ""}`;
 }
 
