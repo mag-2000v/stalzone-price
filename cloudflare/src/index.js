@@ -1,0 +1,66 @@
+// Каждые 2 минуты обновляет самые дешёвые лоты вещей из «Топа».
+// Всё рассчитано на бесплатный тариф Cloudflare: не больше 31 запроса за запуск (лимит 50),
+// одна запись в KV за запуск, то есть 720 в день (лимит 1000).
+const MAIN = 24, EXTRA = 6, PARALLEL = 6, MAX_CHARS = 450_000, KEY = "live";
+const round = n => Math.max(1, Math.round(n));
+
+// Самый дешёвый выкуп по каждому варианту. Для артефактов ключ "качество_заточка", для остальных пустая строка.
+export function cheapest(lots, art) {
+  const b = {};
+  for (const x of lots || []) {
+    if (!(x.buyoutPrice > 0) || !(x.amount > 0)) continue;
+    const l = x.additional?.ptn ?? 0, k = art ? (x.additional?.qlt ?? 0) + "_" + l : "";
+    if (!art && l) continue; // заточенное оружие и броню с обычными не сравниваем
+    const u = round(x.buyoutPrice / x.amount);
+    if (!b[k] || u < b[k]) b[k] = u;
+  }
+  return b;
+}
+
+// Первые MAIN вещей проверяем каждый раз, остальные по очереди.
+export function pick(watch, cursor) {
+  const main = watch.slice(0, MAIN), rest = watch.slice(MAIN);
+  if (!rest.length) return { list: main, next: 0 };
+  const from = cursor % rest.length, n = Math.min(EXTRA, rest.length);
+  return { list: main.concat(Array.from({ length: n }, (_, i) => rest[(from + i) % rest.length])), next: (from + n) % rest.length };
+}
+
+export async function update(env, now = Date.now()) {
+  if (!env.STALZONE_CLIENT_ID || !env.STALZONE_CLIENT_SECRET) return "Нет ключей STALZONE_CLIENT_ID и STALZONE_CLIENT_SECRET";
+  const r = await fetch(env.WATCH_URL, { signal: AbortSignal.timeout(10000) });
+  if (!r.ok) return "Список вещей не загрузился: HTTP " + r.status;
+  const { items: watch } = await r.json(), prev = (await env.LIVE.get(KEY, "json")) || { items: {}, cursor: 0 };
+  const { list, next } = pick(watch, prev.cursor || 0), items = {}, ids = new Set(watch.map(w => w[0]));
+  for (const id in prev.items) if (ids.has(id)) items[id] = prev.items[id];
+  const headers = { "Client-Id": env.STALZONE_CLIENT_ID, "Client-Secret": env.STALZONE_CLIENT_SECRET };
+  let i = 0, stop = "", chars = 0, ok = 0;
+  await Promise.all(Array.from({ length: PARALLEL }, async () => {
+    while (i < list.length && !stop) {
+      const [id, art] = list[i++];
+      try {
+        const q = await fetch(`${env.API_URL}/${env.REGION}/auction/${id}/lots?additional=true&limit=${art ? 100 : 40}&offset=0&order=asc&sort=buyout_price`, { headers, signal: AbortSignal.timeout(15000) });
+        if ([401, 403, 429].includes(q.status)) { stop = "API ответил HTTP " + q.status; await q.body?.cancel(); break; }
+        if (!q.ok) { await q.body?.cancel(); continue; }
+        const t = await q.text();
+        if ((chars += t.length) > MAX_CHARS) { stop = "Слишком большой ответ, остальное в следующий раз"; break; }
+        const j = JSON.parse(t);
+        // f: 1, если пришли все лоты. Тогда вариант без цены значит, что его сейчас не продают.
+        items[id] = { t: now, b: cheapest(j.lots, art), f: (j.total ?? Infinity) <= (j.lots?.length || 0) ? 1 : 0 };
+        ok++;
+      } catch { /* этот предмет останется с прошлыми лотами */ }
+    }
+  }));
+  if (!ok) return stop || "API не отвечает";
+  await env.LIVE.put(KEY, JSON.stringify({ updated: new Date(now).toISOString(), region: env.REGION, cursor: next, items }));
+  return `Обновлено вещей: ${ok}${stop ? ". " + stop : ""}`;
+}
+
+export default {
+  async scheduled(event, env, ctx) { console.log(await update(env)); },
+  async fetch(req, env) {
+    const h = { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=45" };
+    if (req.method !== "GET" && req.method !== "HEAD") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+    if (new URL(req.url).pathname !== "/") return new Response("{}", { status: 404, headers: h });
+    return new Response((await env.LIVE.get(KEY)) || '{"items":{}}', { headers: h });
+  },
+};

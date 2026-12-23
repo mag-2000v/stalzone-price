@@ -1,0 +1,14 @@
+{
+  "name": "stalzone-live",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "wrangler dev", "deploy": "wrangler deploy" },
+  "devDependencies": { "wrangler": "^4.139.0" },
+  "cloudflare": {
+    "bindings": {
+      "LIVE": { "description": "Хранилище для свежих лотов. Создастся само." },
+      "STALZONE_CLIENT_ID": { "description": "ID приложения от бота EXBO" },
+      "STALZONE_CLIENT_SECRET": { "description": "Секрет приложения от бота EXBO. Никому его не показывай." }
+    }
+  }
+}

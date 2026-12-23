@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "stalzone-live",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "triggers": { "crons": ["*/2 * * * *"] },
+  "kv_namespaces": [{ "binding": "LIVE" }],
+  "vars": {
+    "REGION": "EU",
+    "API_URL": "https://eapi.stalzone.com",
+    "WATCH_URL": "https://mag-2000v.github.io/stalzone-price/watch.json"
+  }
+}
