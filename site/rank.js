@@ -41,7 +41,8 @@ function prep(D){
 }
 const cnt=(d,v)=>d.w?v.n:v.n||Math.round((d.v||0)*14);
 const variants=D=>D.flatMap(d=>d.w?Object.entries(d.w).map(([k,v])=>[d,k,v]):[[d,"",d]]);
-const LIVE_MS=10*6e4,fresh=(d,now=Date.now())=>!!d.bt&&now-d.bt<LIVE_MS;
+// Главные вещи проверяются каждые 2 минуты, остальные по очереди примерно раз в 16 минут.
+const LIVE_MS=10*6e4,fresh=(d,now=Date.now())=>!!d.bt&&now-d.bt<25*6e4;
 // Рейтинг. w: ключ из WL. live: брать в «Взять сейчас» только вещи с недавно проверенными лотами.
 function topList(D,{w="all",hasQ=false,live=false,min=8,nowN=10,runN=15}={}){
   const[,,from,to]=WL.find(x=>x[0]===w)||WL[0],fit=x=>x>from&&x<=to,only=(L,n)=>{const c={};return L.filter(x=>(c[x.d.id]=(c[x.d.id]||0)+1)<=n)};

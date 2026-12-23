@@ -72,7 +72,7 @@ let sec="";
 
 const perTxt=x=>x>=1?"≈"+nf(Math.round(x))+" в день":"≈"+nf(Math.max(1,Math.round(x*7)))+" в неделю";
 const mins=t=>{const m=Math.max(0,Math.round((Date.now()-t)/6e4));return m?m+" мин. назад":"только что"};
-const age=()=>{if(liveOn())return`<p class="m"><span class="u">Лоты проверены ${mins(live.t)}.</span> Обновляются каждые 2 минуты.</p>`;const h=(Date.now()-Date.parse(info.updated))/36e5;return h>1?`<p class="warn">Лоты собраны ${h<48?pl(Math.round(h),"час","часа","часов"):pl(Math.round(h/24),"день","дня","дней")} назад. Самые выгодные могли уже купить.</p>`:""};
+const age=()=>{if(liveOn())return`<p class="m"><span class="u">Лоты проверены ${mins(live.t)}.</span> Главные вещи обновляются каждые 2 минуты, остальные реже.</p>`;const h=(Date.now()-Date.parse(info.updated))/36e5;return h>1?`<p class="warn">Лоты собраны ${h<48?pl(Math.round(h),"час","часа","часов"):pl(Math.round(h/24),"день","дня","дней")} назад. Самые выгодные могли уже купить.</p>`:""};
 const ageAll=()=>liveOn()?`<p class="m">Вещи из «Топа» проверяются каждые 2 минуты, остальные раз в 2 часа. У свежих лотов написано, когда их проверили.</p>`:age();
 const V={
 price:{
@@ -116,7 +116,7 @@ ${s.t==="low"||s.t==="up"?`<label>Сначала<select data-f="s">${opts([["p",
     if(s.t==="top"){
       const on=liveOn(),{now,run}=topList(D,{w:s.w,hasQ,live:on});
       const none="<div class=\"empty\"><p>На эту сумму сейчас ничего подходящего нет. Попробуй другую.</p></div>",N=(x,i)=>`${i+1}. `;
-      return`<section class="topb"><h2>Взять сейчас</h2><p class="m">Лот уже стоит дешевле обычной цены. Чем выше место, тем больше прибыль и тем быстрее продашь.</p>${now.length?age()+now.map((x,i)=>row(x.d,x.k,[["Лот стоит",sh(x.v.b)+" ₽"],["Продавай за",sh(x.v.p)+" ₽"],["Прибыль "+pc(x.r),"+"+sh(x.g)+" ₽","u"]],"продаётся "+perTxt(x.pd),N(x,i))).join(""):on?age()+`<div class="empty"><p>Прямо сейчас выгодных лотов на эту сумму нет. Список обновится сам.</p></div>`:none}</section>
+      return`<section class="topb"><h2>Взять сейчас</h2><p class="m">Лот уже стоит дешевле обычной цены. Чем выше место, тем больше прибыль и тем быстрее продашь.</p>${now.length?age()+now.map((x,i)=>row(x.d,x.k,[["Лот стоит",sh(x.v.b)+" ₽"],["Продавай за",sh(x.v.p)+" ₽"],["Прибыль "+pc(x.r),"+"+sh(x.g)+" ₽","u"]],"продаётся "+perTxt(x.pd)+(on?`, <span class="u">лот проверен ${mins(x.d.bt)}</span>`:""),N(x,i))).join(""):on?age()+`<div class="empty"><p>Прямо сейчас выгодных лотов на эту сумму нет. Список обновится сам.</p></div>`:none}</section>
 <section class="topb"><h2>Держать под присмотром</h2><p class="m">Ходовой товар: берут каждый день, цена за неделю почти не упала или выросла. Жди лот не дороже «Бери до», тогда заработаешь от 10% после комиссии. Цены указаны для предметов без заточки, если она не написана.</p>${run.length?run.map((x,i)=>row(x.d,x.k,[["Бери до",sh(x.buy)+" ₽"],["Продавай за",sh(x.v.p)+" ₽"],["Прибыль с 1 шт.","+"+sh(x.g)+" ₽","u"]],"продаётся "+perTxt(x.pd)+(x.c!=null&&Math.abs(x.c)>=5?`, <span class="${cls(x.c)}">${pc(x.c)} за неделю</span>`:"")+(x.sr?"<br>так дёшево "+Math.round(x.sr*100)+"% продаж":""),N(x,i))).join(""):none}</section>`;
     }
     let R=[],draw;
