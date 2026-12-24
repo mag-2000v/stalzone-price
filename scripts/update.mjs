@@ -37,20 +37,29 @@ if (!ID || !SECRET) {
   process.exit(0);
 }
 
-let pausedUntil = 0, slot = 0, calls = 0, limited = 0;
+let pausedUntil = 0, slot = 0, calls = 0, limited = 0, busy = 0, doneItems = 0;
+// Что отвечает сервер: сколько раз какой код или какая ошибка сети. Ключи в журнал не попадают.
+const seen = {}, note = k => { seen[k] = (seen[k] || 0) + 1; };
+const status = () => `${doneItems} предметов, запросов ${calls}, в среднем ${calls ? Math.round(busy / calls) : 0} мс, ответы ${JSON.stringify(seen)}, прошло ${Math.round((Date.now() - NOW) / 1000)} с.`;
+// Сколько ждать до сброса лимита: сервер может прислать время в мс, в секундах или число оставшихся секунд.
+const untilReset = v => { v = Number(v); if (!(v > 0)) return 0; const ms = v > 1e12 ? v - Date.now() : v > 1e9 ? v * 1000 - Date.now() : v * 1000; return Math.min(Math.max(ms, 0), 120e3); };
+let shown = false;
 async function api(path) {
   for (let n = 0; n < 8; n++) {
     if (Date.now() > DEADLINE) throw new Error("Не хватило времени на сбор цен");
     while (Date.now() < pausedUntil) await sleep(pausedUntil - Date.now() + 50);
     slot = Math.max(slot + GAP, Date.now()); await sleep(slot - Date.now()); calls++;
-    let r;
+    let r; const t0 = Date.now();
     try { r = await fetch(API + path, { headers: { "Client-Id": ID, "Client-Secret": SECRET }, signal: AbortSignal.timeout(30000) }); }
-    catch { await sleep(1000 * 2 ** Math.min(n, 5)); continue; }
-    if (r.ok) return r.json();
+    catch (e) { busy += Date.now() - t0; note("сеть " + (e.cause?.code || e.name)); await sleep(1000 * 2 ** Math.min(n, 5)); continue; }
+    busy += Date.now() - t0; note(r.status);
+    const left = r.headers.get("x-ratelimit-remaining"), reset = untilReset(r.headers.get("x-ratelimit-reset"));
+    if (!shown) { shown = true; console.log(`Первый ответ сервера: HTTP ${r.status}, ${JSON.stringify(Object.fromEntries([...r.headers].filter(([k]) => /limit|retry|^server$/i.test(k))))}`); }
+    if (r.ok) { if (left !== null && +left <= WORKERS && reset) pausedUntil = Math.max(pausedUntil, Date.now() + reset); return r.json(); }
     if (r.status === 401 || r.status === 403) { const e = new Error("API не принял ключи (HTTP " + r.status + ")"); e.fatal = true; throw e; }
     if (r.status !== 429 && r.status < 500) return null;
     const after = Number(r.headers.get("retry-after"));
-    const wait = after > 0 ? after * 1000 : Math.min(60000, 2000 * 2 ** n);
+    const wait = after > 0 ? after * 1000 : r.status === 429 && reset ? reset + 500 : Math.min(60000, 2000 * 2 ** n);
     if (r.status === 429) limited++;
     if (r.status === 429) pausedUntil = Math.max(pausedUntil, Date.now() + wait); else await sleep(wait);
   }
@@ -159,14 +168,16 @@ queue.sort((a, b) => sales(b) - sales(a));
 const total = queue.length, items = [], failed = [], newDead = new Set(dead);
 console.log(`Регион ${REGION}, предметов к проверке: ${total}`);
 let fatal = null;
+const beat = setInterval(() => console.log(status()), 30e3);
 await Promise.all(Array.from({ length: WORKERS }, async () => {
   while (queue.length && !fatal && Date.now() < SOFT) {
     const o = queue.shift();
-    if ((total - queue.length) % 250 === 0) console.log(`${total - queue.length} из ${total}, запросов ${calls}, пауз из-за лимита ${limited}, прошло ${Math.round((Date.now() - NOW) / 6e4)} мин.`);
     try { const r = await build(o); if (r.it) items.push(r.it); else newDead.add(r.id); }
     catch (e) { if (e.fatal || Date.now() > DEADLINE) fatal = e; else failed.push(o.data); }
+    doneItems++;
   }
 }));
+clearInterval(beat); console.log(status());
 if (fatal) { console.error("::error::" + fatal.message); process.exit(1); }
 if (failed.length > total * .1 || items.length < 50) { console.error(`::error::Данные неполные: ошибок ${failed.length}, предметов ${items.length}. Старые цены остаются на сайте.`); process.exit(1); }
 if (queue.length) console.log(`::warning::Не успел проверить ${queue.length} предметов, у них остаются прошлые цены.`);
