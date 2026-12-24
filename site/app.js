@@ -79,22 +79,24 @@ const moreBtn=(n,lim)=>n>lim?`<button class="more" data-more>Показать е
 let sec="";
 
 const perTxt=x=>x>=1?"≈"+nf(Math.round(x))+" в день":"≈"+nf(Math.max(1,Math.round(x*7)))+" в неделю";
+// d.s: за сколько дней робот видит продажи. У ходовых вещей это меньше двух недель.
+const span=s=>!s||s>=13?"за 2 недели":s>=1.5?"за "+pl(Math.round(s),"день","дня","дней"):"за "+pl(Math.max(1,Math.round(s*24)),"час","часа","часов");
 const mins=t=>{const m=Math.max(0,Math.round((Date.now()-t)/6e4));return m?m+" мин. назад":"только что"};
 const age=()=>{if(liveOn())return`<p class="m"><span class="u">Лоты проверены ${mins(live.t)}.</span> Главные вещи обновляются ${deskKey?"каждые 30 секунд":"каждую минуту"}, остальные по очереди.</p>`;const h=(Date.now()-Date.parse(info.updated))/36e5;return h>1?`<p class="warn">Лоты собраны ${h<48?pl(Math.round(h),"час","часа","часов"):pl(Math.round(h/24),"день","дня","дней")} назад. Самые выгодные могли уже купить.</p>`:""};
-const ageAll=()=>liveOn()?`<p class="m">Вещи из «Топа» проверяются каждую минуту или чуть реже, остальные примерно раз в полчаса. У свежих лотов написано, когда их проверили.</p>`:age();
+const ageAll=()=>liveOn()?`<p class="m">Вещи из «Топа» проверяются каждую минуту или чуть реже, остальные несколько раз в день. У свежих лотов написано, когда их проверили.</p>`:age();
 const V={
 price:{
   shell(){const s=st.price;return`<div class="head"><h1>За сколько продавать</h1><p>Нажми на предмет: увидишь цену, прибыль и до какой суммы его выгодно брать.</p></div>
 <div class="ctl"><label class="wide">Поиск на русском или английском<input type="search" data-f="q" value="${esc(s.q)}" placeholder="Например, Морозец"></label><label>Сортировка<select data-f="s">${opts([["a","По алфавиту"],["p","Сначала дорогие"],["v","Чаще продаются"],["c","Сильнее выросли"],["d","Сильнее упали"]],s.s)}</select></label></div>
 ${chips("Категория",[...cats([...D,...X]).map(k=>[k,k]),["fav","Избранное"]],s.k)}<div id="out"></div>`},
-  list(){const s=st.price,q=low(s.q.trim()),P=d=>d.w?Math.max(0,...Object.values(d.w).filter(v=>v.n>=3||v.e).map(v=>v.p)):d.p,Vv=d=>d.w&&d.sum?d.sum/14:d.v||0,C=d=>d.w?chg(d,d.w[d.top]||{}):chg(d,d);
+  list(){const s=st.price,q=low(s.q.trim()),P=d=>d.w?Math.max(0,...Object.values(d.w).filter(v=>v.n>=3||v.e).map(v=>v.p)):d.p,Vv=d=>d.w&&d.sum?d.sum/(d.s||14):d.v||0,C=d=>d.w?chg(d,d.w[d.top]||{}):chg(d,d);
     const O={a:(a,b)=>a.z.localeCompare(b.z,"ru"),p:(a,b)=>P(b)-P(a),v:(a,b)=>Vv(b)-Vv(a),c:(a,b)=>(C(b)??-1e9)-(C(a)??-1e9),d:(a,b)=>(C(a)??1e9)-(C(b)??1e9)};
     const fit=d=>(s.k==="Все"||(s.k==="fav"?fav.has(d.id):d.k===s.k))&&d.z.includes(q),R=D.filter(fit).sort(O[s.s]),Z=X.filter(fit).sort(O.a);
     const open=q||s.all||s.k==="fav"||!R.length,rest=Z.length?open?`<h2 class="sub">Без цены: ${nf(Z.length)}</h2><p class="m">Эти предметы есть в игре, но цен на них у сайта пока нет. Часть из них на аукционе могут и не продавать.</p>`+Z.slice(0,s.lim).map(d=>`<button class="row" ${link(d)}>${img(d)}<b>${esc(d.ru)}</b><span class="r m">цены нет</span><span class="m">${d.k}</span></button>`).join("")+(Z.length>s.lim?`<button class="more" data-more>Показать ещё</button>`:""):`<button class="more" data-all>Показать предметы без цены: ${nf(Z.length)}</button>`:"";
     if(!R.length&&Z.length)return rest;
     if(!R.length)return s.k==="fav"&&!q?`<div class="empty"><p>Здесь будут предметы, за которыми ты следишь. Открой любой предмет и нажми на звезду.</p></div>`:`<div class="empty"><p>Ничего не найдено. Попробуй часть названия или категорию «Все».</p></div>`;
     return`<p class="m">С ценой: ${nf(R.length)}${Z.length?", без цены: "+nf(Z.length):""}</p>`+R.slice(0,s.lim).map(d=>{const c=C(d),sv=mixed(d)&&!d.w?"≈"+f(d.p):d.w?"от "+sh(Math.min(...Object.values(d.w).filter(v=>!v.lot).map(v=>v.p),Infinity)===Infinity?0:Math.min(...Object.values(d.w).filter(v=>!v.lot).map(v=>v.p)))+" ₽":d.p?f(d.p):"нет продаж";
-      const t=d.w&&d.sum&&!d.src?pl(d.sum,"продажа","продажи","продаж")+" за 2 недели":d.v?d.v<1?"реже 1 продажи в день":"≈"+nf(Math.round(d.v))+" в день":s.k==="Все"?d.k:"";
+      const t=d.w&&d.sum&&!d.src?pl(d.sum,"продажа","продажи","продаж")+" "+span(d.s):d.v?d.v<1?"реже 1 продажи в день":"≈"+nf(Math.round(d.v))+" в день":s.k==="Все"?d.k:"";
       return`<button class="row" ${link(d)}>${img(d)}<b>${esc(d.ru)}</b><span class="num">${sv}</span><span class="m">${t}</span><span class="r ${cls(c)}">${c==null?"":pc(c)+" за 7 дней"}</span></button>`}).join("")+moreBtn(R.length,s.lim)+(R.length>s.lim&&!q?"":rest)}
 },
 arts:{
@@ -103,11 +105,11 @@ ${chips("Редкость",QN.map((n,i)=>[i,n,`class="rq" style="--c:${QC[i]}"`]
 <div class="ctl"><label>Заточка<select data-f="l">${opts(LV.map(l=>[l,"+"+l]),s.l)}</select></label><label>Сортировка<select data-f="s">${opts([["v","Чаще продаются"],...(hist?[["w","Сильнее скачут"],["c","Сильнее выросли"],["d","Сильнее упали"]]:[]),["p","Сначала дорогие"],["a","По алфавиту"]],s.s)}</select></label><label class="wide">Поиск<input type="search" data-f="q" value="${esc(s.q)}" placeholder="Например, Атом"></label></div>
 ${hist?"":`<p class="warn">Графиков колебаний пока нет: сайту нужны цены за каждый день. Они появятся после первого обновления с ключом игры. Сейчас видны средние цены и самые дешёвые лоты.</p>`}<div id="out"></div>`},
   list(){const s=st.arts,q=low(s.q.trim()),k=s.r+"_"+s.l,g=d=>d.w[k],c=d=>stat(g(d)).c;
-    const O={a:(a,b)=>a.z.localeCompare(b.z,"ru"),p:(a,b)=>g(b).p-g(a).p,v:(a,b)=>g(b).n-g(a).n,w:(a,b)=>(stat(g(b)).sw??-1)-(stat(g(a)).sw??-1),c:(a,b)=>(c(b)??-1e9)-(c(a)??-1e9),d:(a,b)=>(c(a)??1e9)-(c(b)??1e9)};
+    const O={a:(a,b)=>a.z.localeCompare(b.z,"ru"),p:(a,b)=>g(b).p-g(a).p,v:(a,b)=>perDay(b,g(b))-perDay(a,g(a)),w:(a,b)=>(stat(g(b)).sw??-1)-(stat(g(a)).sw??-1),c:(a,b)=>(c(b)??-1e9)-(c(a)??-1e9),d:(a,b)=>(c(a)??1e9)-(c(b)??1e9)};
     const R=D.filter(d=>isArt(d)&&d.w?.[k]&&d.z.includes(q)).sort(O[s.s]||O.v);
     if(!R.length)return`<div class="empty"><p>Для этой редкости и заточки ${q?"ничего не найдено":"продаж нет"}. Выбери другой вариант.</p></div>`;
     return`<p class="m">${vname(k)}. Артефактов: ${R.length}</p>`+R.slice(0,s.lim).map(d=>{const v=g(d),o=stat(v),sp=spark(v,QC[s.r],64,20);
-      return`<button class="row" ${link(d,k)}>${img(d)}<b>${esc(d.ru)}</b><span class="num">${sh(v.p)} ₽</span><span class="m sp">${sp}${v.lot?"продаж не было":pl(v.n,"продажа","продажи","продаж")}</span><span class="r m">${o.ok?"скачет на "+o.sw+"%":v.b&&!v.lot?"лот от "+sh(v.b):""}</span></button>`}).join("")+moreBtn(R.length,s.lim)}
+      return`<button class="row" ${link(d,k)}>${img(d)}<b>${esc(d.ru)}</b><span class="num">${sh(v.p)} ₽</span><span class="m sp">${sp}${v.lot?"продаж не было":d.src?pl(v.n,"продажа","продажи","продаж"):perTxt(perDay(d,v))}</span><span class="r m">${o.ok?"скачет на "+o.sw+"%":v.b&&!v.lot?"лот от "+sh(v.b):""}</span></button>`}).join("")+moreBtn(R.length,s.lim)}
 },
 flip:{
   tabs(){return[["top","Топ"],["low","Ниже рынка"],...(hasQ?[["catch","Ловить дёшево"]]:[]),["up","Точить и продать"],["dip","Просели"],["peak","Подорожали"],["tips","Памятка"]]},
@@ -116,7 +118,7 @@ flip:{
     return`<div class="head"><h1>Где заработать</h1></div>${chips("Способ",T,s.t)}${H[s.t]?`<p>${H[s.t]}</p>`:""}${s.t==="top"?`<div class="chips" role="group" aria-label="Сколько вложить">${WL.map(([v,t])=>`<button data-w="${v}" aria-pressed="${v===s.w}">${t}</button>`).join("")}</div>`:""}${s.t==="tips"||s.t==="top"?"":`<div class="ctl"><label>Бюджет на 1 шт., ₽<input type="number" min="0" inputmode="numeric" data-f="bud" value="${esc(s.bud)}" placeholder="Любой"></label>
 ${s.t==="up"?`<label>Моя заточка стоит, ₽<input type="number" min="0" inputmode="numeric" data-f="sc" value="${esc(s.sc)}" placeholder="Не знаю"></label>`:""}
 ${s.t==="low"||s.t==="catch"?`<label>Прибыль от<select data-f="min">${opts([5,10,20,30].map(x=>[x,x+"%"]),s.min)}</select></label>`:""}
-<label>Продаж за 2 недели от<select data-f="n">${opts([3,5,10,30].map(x=>[x,x]),s.n)}</select></label>
+<label>Продаж от<select data-f="n">${opts([3,5,10,30].map(x=>[x,x]),s.n)}</select></label>
 ${s.t==="up"?"":`<label>Категория<select data-f="k">${opts(cats().map(k=>[k,k]),s.k)}</select></label>`}
 ${s.t==="low"||s.t==="up"?`<label>Сначала<select data-f="s">${opts([["p","Больше прибыль, ₽"],["r","Больше прибыль, %"]],s.s)}</select></label>`:""}</div>`}<div id="out"></div>`},
   list(){const s=st.flip,bud=+s.bud||Infinity,m=s.min/100,N=+s.n;if(s.t==="tips")return tips();
@@ -132,7 +134,7 @@ ${s.t==="low"||s.t==="up"?`<label>Сначала<select data-f="s">${opts([["p",
     let R=[],draw;
     if(s.t==="low"){
       R=all.filter(([d,k,v])=>ok(d,k,v)&&v.b&&v.b<=bud).map(([d,k,v])=>({d,k,v,g:v.p*NET-v.b,r:(v.p*NET/v.b-1)*100})).filter(x=>x.r>=s.min).sort((a,b)=>s.s==="r"?b.r-a.r:b.g-a.g);
-      draw=x=>row(x.d,x.k,[["Лот стоит",sh(x.v.b)+" ₽"],["Обычно",sh(x.v.p)+" ₽"],["Прибыль "+pc(x.r),"+"+sh(x.g)+" ₽","u"]],x.r>=60?`<span class="warn">Слишком дёшево, проверь лот</span>`:fresh(x.d)?`<span class="u">лот проверен ${mins(x.d.bt)}</span>`:pl(cnt(x.d,x.v),"продажа","продажи","продаж")+" за 2 недели");
+      draw=x=>row(x.d,x.k,[["Лот стоит",sh(x.v.b)+" ₽"],["Обычно",sh(x.v.p)+" ₽"],["Прибыль "+pc(x.r),"+"+sh(x.g)+" ₽","u"]],x.r>=60?`<span class="warn">Слишком дёшево, проверь лот</span>`:fresh(x.d)?`<span class="u">лот проверен ${mins(x.d.bt)}</span>`:pl(cnt(x.d,x.v),"продажа","продажи","продаж")+" "+span(x.d.s));
     }else if(s.t==="catch"){
       R=all.filter(([d,k,v])=>ok(d,k,v)&&v.q).map(([d,k,v])=>{const buy=v.p*NET/(1+m),sr=share(v,buy);return{d,k,v,buy,sr,pd:perDay(d,v)*sr,g:v.p*NET-buy}}).filter(x=>x.buy<=bud&&x.sr>=.05&&x.pd>=.2).sort((a,b)=>b.g*Math.min(b.pd,10)-a.g*Math.min(a.pd,10));
       draw=x=>row(x.d,x.k,[["Бери до",sh(x.buy)+" ₽"],["Продавай за",sh(x.v.p)+" ₽"],["Прибыль с 1 шт.","+"+sh(x.g)+" ₽","u"]],"таких продаж "+perTxt(x.pd));
@@ -140,7 +142,7 @@ ${s.t==="low"||s.t==="up"?`<label>Сначала<select data-f="s">${opts([["p",
       const sc=+s.sc||0;
       for(const d of D)if(d.w)for(let q=0;q<6;q++){const a=d.w[q+"_0"];if(!a||a.lot||a.n<N||a.p>bud)continue;for(const l of LV){const b=d.w[q+"_"+l];if(l<5||!b||b.lot||b.n<N||risk(d,q+"_"+l).includes("ошибочную"))continue;const g=b.p*NET-a.p-sc;R.push({d,k:q+"_"+l,a,b,l,g,r:g/(a.p+sc)*100})}}
       R=R.filter(x=>x.g>0).sort((a,b)=>s.s==="r"?b.r-a.r:b.g-a.g);
-      draw=x=>row(x.d,x.k,[["Купить +0",sh(x.a.p)+" ₽"],["Продать +"+x.l,sh(x.b.p)+" ₽"],[sc?"Прибыль":"Остаётся на заточку",(sc?"+":"")+sh(x.g)+" ₽","u"]],pl(x.b.n,"продажа","продажи","продаж")+" за 2 недели");
+      draw=x=>row(x.d,x.k,[["Купить +0",sh(x.a.p)+" ₽"],["Продать +"+x.l,sh(x.b.p)+" ₽"],[sc?"Прибыль":"Остаётся на заточку",(sc?"+":"")+sh(x.g)+" ₽","u"]],pl(x.b.n,"продажа","продажи","продаж")+" "+span(x.d.s));
     }else{
       const up=s.t==="peak";
       R=all.filter(([d,k,v])=>ok(d,k,v)&&v.p<=bud).map(([d,k,v])=>{const o=stat(v),c=o.norm?(v.p/o.norm-1)*100:hist?null:chg(d,v);return c==null?null:{d,k,v,c,nrm:o.norm||v.p/(1+c/100)}}).filter(x=>x&&(up?x.c>=15:x.c<=-10)).sort((a,b)=>up?b.c-a.c:a.c-b.c);
@@ -185,7 +187,7 @@ V.mods={
     const rows=t=>all(t).map(({m,k,n})=>`<div class="row pl"><b>${m[1]}</b><span class="num">${k?pr(M.base[q]*k):"нет данных"}</span><span class="m">${modEf(m,q)}</span><span class="r m">${k?n<5?`<span class="warn">мало данных</span>`:dif(k):""}</span></div>`).join("");
     const suf=all(1).filter(x=>x.n>=8).map(x=>x.k),sd=suf.length>5?Math.round((Math.max(...suf)/Math.min(...suf)-1)*100):99;
     return`<div class="tb rt"><table><thead><tr><th>Редкость</th><th>Ядро, ₽</th><th>Модуль, ₽</th></tr></thead><tbody>${QN.map((n,i)=>`<tr${i===q?' class="on"':""}><td><span class="q" style="--c:${QC[i]}">${n}</span></td><td>${cell(core,i)}</td><td>${cell(mod,i)}</td></tr>`).join("")}</tbody></table></div>
-<p class="m" style="margin-top:10px">Цены примерные. ${M.source==="api"?`Посчитано по ${pl(M.sales,"продаже","продажам","продажам")} на EU за 2 недели.`:`Посчитано вечером 23 декабря по ${M.lots} лотам и ${M.sales} продажам на EU. Чтобы точнее сравнить плюсы между собой, добавлены ${M.other} цен с RU.`}</p>
+<p class="m" style="margin-top:10px">Цены примерные. ${M.source==="api"?`Посчитано по ${pl(M.sales,"продаже","продажам","продажам")} на EU ${span(M.days)}.`:`Посчитано вечером 23 декабря по ${M.lots} лотам и ${M.sales} продажам на EU. Чтобы точнее сравнить плюсы между собой, добавлены ${M.other} цен с RU.`}</p>
 <h2 class="sub">Цены по плюсам</h2>${chips("Редкость модуля",QN.map((n,i)=>[i,n,`class="rq" style="--c:${QC[i]}"`]),q)}
 <h3 class="pt">Главный плюс</h3><p class="m">Последнее слово в названии модуля. От него цена зависит сильнее всего.</p>${rows(2)}
 <h3 class="pt">Второй плюс</h3><p class="m">Первое слово в названии. Меняет цену меньше.</p>${rows(0)}
@@ -234,7 +236,7 @@ function card(){
   dlg.innerHTML=`<div class="dh">${img(d)}<h2 id="dt">${esc(d.ru)}</h2><button data-fav aria-pressed="${fav.has(d.id)}" aria-label="В избранное">${STAR}</button><button data-x aria-label="Закрыть">${XX}</button></div><div class="db">
 ${d.w?`<section><h3>${isArt(d)?"Редкость и заточка":"Редкость"}</h3>${matrix(d,k)}</section>`:""}
 ${v?`<section><h3>${d.w?vname(k,d):"Цена"}</h3><div class="big"><div><span class="m">Обычная цена</span><span class="num">${f(v.p)}</span></div><div><span class="m">Продать быстро, −5%</span><span class="num">${f(v.p*.95)}</span></div>${v.b&&!v.lot?`<div><span class="m">Самый дешёвый лот${fresh(d)?", "+mins(d.bt):""}</span><span class="num">${f(v.b)}</span></div>`:""}${o.ok?`<div><span class="m">Гуляет за 2 недели</span><span class="num wrap">от ${sh(o.lo)} до ${sh(o.hi)} ₽</span></div>`:""}${c!=null?`<div><span class="m">За неделю</span><span class="num ${cls(c)}">${pc(c)}</span></div>`:""}<div><span class="m">${v.e?"Продаётся, все редкости":"Продаётся"}</span><span class="num">${v.lot?"нет продаж":(x=>x>=1?"≈"+nf(Math.round(x))+" в день":x*7>=1?"≈"+Math.round(x*7)+" в неделю":x>0?"реже раза в неделю":"неизвестно")(v.e?d.v||0:perDay(d,v))}</span></div></div>${w?`<p class="warn" style="margin:12px 0 0">${w}</p>`:""}${/^(1pyq|9yow)$/.test(d.id)?`<p style="margin:12px 0 0"><a href="#/mods">Сколько дают за каждый плюс модуля</a></p>`:""}${d.src?`<p class="m" style="margin:12px 0 0">Цена на вечер 23 декабря, источник: ${esc(d.src)}.</p>`:""}</section>
-<section><h3>Колебания цены</h3>${graph?`${multi("q")||multi("l")?`<div class="seg"><button data-mode="one" aria-pressed="${it.mode==="one"}">Цена</button>${multi("q")?`<button data-mode="q" aria-pressed="${it.mode==="q"}">Все редкости${isArt(d)?" на +"+k.split("_")[1]:""}</button>`:""}${multi("l")?`<button data-mode="l" aria-pressed="${it.mode==="l"}">Разная заточка</button>`:""}</div>`:""}<div class="ch" id="ch"></div><p class="m" style="margin-top:8px">${it.mode==="one"?o.ok?"Синяя полоса показывает, где цена держалась чаще всего за 2 недели.":"":"Насколько цена ушла от своего уровня в начале графика."}</p>${table()}`:`<p class="m">Графика пока нет: сайту нужны цены за каждый день. ${info.source==="api"?"Продаж этого варианта было слишком мало.":"Он появится после первого обновления с ключом игры."}</p>`}</section>
+<section><h3>Колебания цены</h3>${graph?`${multi("q")||multi("l")?`<div class="seg"><button data-mode="one" aria-pressed="${it.mode==="one"}">Цена</button>${multi("q")?`<button data-mode="q" aria-pressed="${it.mode==="q"}">Все редкости${isArt(d)?" на +"+k.split("_")[1]:""}</button>`:""}${multi("l")?`<button data-mode="l" aria-pressed="${it.mode==="l"}">Разная заточка</button>`:""}</div>`:""}<div class="ch" id="ch"></div><p class="m" style="margin-top:8px">${it.mode==="one"?o.ok?"Синяя полоса показывает, где цена держалась чаще всего за 2 недели.":"":"Насколько цена ушла от своего уровня в начале графика."}</p>${table()}`:`<p class="m">Графика пока нет: сайту нужны цены за каждый день. ${info.source==="api"?d.s<5?"Эту вещь покупают очень часто, поэтому видны только продажи "+span(d.s)+". История копится, график появится через несколько дней.":"Продаж этого варианта было слишком мало.":"Он появится после первого обновления с ключом игры."}</p>`}</section>
 <section><h3>Посчитать перекуп</h3><p class="m">Бери не дороже, чтобы заработать:</p><div class="buy">${[5,10,20].map(m=>{const x=Math.floor(v.p*NET/(1+m/100)),s=v.q?share(v,x):null;return`<button data-buy="${x}">${m}% прибыли<span class="num">${sh(x)} ₽</span>${s===null?"":`<span>${s<.05?"почти не бывает":"так дёшево "+Math.round(s*100)+"% продаж"}</span>`}</button>`}).join("")}</div>
 <div class="ctl"><label>Куплю за 1 шт., ₽<input id="cb" type="number" min="0" inputmode="numeric" value="${it.buy}"></label><label>Продам за 1 шт., ₽<input id="cs" type="number" min="0" inputmode="numeric" value="${it.sell}"></label><label>Количество<input id="cn" type="number" min="1" inputmode="numeric" value="${it.cnt}"></label></div><div class="big" id="res" aria-live="polite"></div>
 <div class="act"><button class="go" data-add>Добавить в мои сделки</button><button data-copy>Скопировать название</button></div><p id="msg" class="m" role="status" style="margin:10px 0 0"></p></section>${sharp(d,k)}`:`<p class="warn">Для этого варианта продаж нет. Выбери другой в таблице.</p>`}</div>`;
@@ -282,7 +284,7 @@ let rw=innerWidth;addEventListener("resize",()=>{if(innerWidth===rw)return;rw=in
 // ---------- обновление ----------
 function ago(){const m=Math.max(0,Math.round((Date.now()-Date.parse(info.updated))/6e4));
   $("upd").textContent="Регион "+info.region+". Цены за "+new Date(info.updated).toLocaleString("ru-RU",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"})+(m<60?` (${m} мин. назад)`:m<2880?` (${Math.round(m/60)} ч. назад)`:` (${Math.round(m/1440)} дн. назад)`)+(m>360?". Они могли устареть, проверь лоты в игре.":".");
-  $("src").innerHTML=info.source==="api"?'Цены берутся из <a href="https://eapi.stalzone.com">официального API STALZONE</a> и обновляются примерно раз в 30 минут.':'Это стартовые цены с <a href="https://craftzone.drouz.com/auction">CraftZone</a> и <a href="https://stalzone.krum3l.dev">Stalzone Toolkit</a>, протоартефакт с <a href="https://sccore.ru/auction">SC CORE</a>, модули и ядра с <a href="https://noomachine.com/auction">Noomachine</a> и <a href="https://waypointlab.ru">WaypointLab</a>. Автообновление ещё не включено.'}
+  $("src").innerHTML=info.source==="api"?'Цены берутся из <a href="https://eapi.stalzone.com">официального API STALZONE</a> и обновляются несколько раз в день.':'Это стартовые цены с <a href="https://craftzone.drouz.com/auction">CraftZone</a> и <a href="https://stalzone.krum3l.dev">Stalzone Toolkit</a>, протоартефакт с <a href="https://sccore.ru/auction">SC CORE</a>, модули и ядра с <a href="https://noomachine.com/auction">Noomachine</a> и <a href="https://waypointlab.ru">WaypointLab</a>. Автообновление ещё не включено.'}
 // Живые лоты «Топа» с Cloudflare. Адрес в <meta name="live">, пустой адрес выключает эту часть.
 const LIVE=document.querySelector('meta[name="live"]').content.trim();let live=null,liveAt=0;
 const liveOn=()=>!!live&&Date.now()-live.t<LIVE_MS;

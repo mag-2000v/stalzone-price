@@ -1,7 +1,7 @@
 name: Обновить цены
 on:
   schedule:
-    - cron: "7,37 * * * *" # каждые 30 минут
+    - cron: "7,37 * * * *" # просим каждые 30 минут, на деле GitHub запускает раз в несколько часов
   workflow_dispatch:
   push:
     branches: [main]

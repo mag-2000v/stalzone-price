@@ -9,7 +9,9 @@ const LISTING = process.env.LISTING_URL || "https://raw.githubusercontent.com/EX
 const OUT = process.env.OUT || "site/prices.json", MODS_OUT = process.env.MODS_OUT || "site/mods.json";
 // Предметы, которых нет в базе EXBO, но которые продают на аукционе (протоартефакт, подарки и другие).
 const EXTRA = JSON.parse(await readFile(new URL("../data/extra.json", import.meta.url), "utf8"));
-const MODULE = "1pyq", MODULE_PAGES = 15;
+const MODULE = "1pyq";
+// Сколько страниц по 200 продаж брать. У ходовых вещей две недели в три страницы не помещаются.
+const PAGES = { "1pyq": 15, dm6l2: 10, "9yow": 8 }, ART_PAGES = 8;
 const { STALZONE_CLIENT_ID: ID, STALZONE_CLIENT_SECRET: SECRET, PREV_URL } = process.env;
 const DAY = 864e5, NOW = Date.now(), PAGE = 200, MAX_PAGES = 3, WORKERS = +(process.env.WORKERS || 24);
 const DEADLINE = NOW + 100 * 60e3;
@@ -44,7 +46,7 @@ const seen = {}, note = k => { seen[k] = (seen[k] || 0) + 1; };
 const status = () => `${doneItems} предметов, запросов ${calls}, в среднем ${calls ? Math.round(busy / calls) : 0} мс, ответы ${JSON.stringify(seen)}, прошло ${Math.round((Date.now() - NOW) / 1000)} с.`;
 // Сколько ждать до сброса лимита: сервер может прислать время в мс, в секундах или число оставшихся секунд.
 const untilReset = v => { v = Number(v); if (!(v > 0)) return 0; const ms = v > 1e12 ? v - Date.now() : v > 1e9 ? v * 1000 - Date.now() : v * 1000; return Math.min(Math.max(ms, 0), 120e3); };
-let shown = false;
+let shown = false; const lag = { history: [0, 0], lots: [0, 0] };
 async function api(path) {
   for (let n = 0; n < 8; n++) {
     if (Date.now() > DEADLINE) throw new Error("Не хватило времени на сбор цен");
@@ -53,9 +55,9 @@ async function api(path) {
     let r; const t0 = Date.now();
     try { r = await fetch(API + path, { headers: { "Client-Id": ID, "Client-Secret": SECRET }, signal: AbortSignal.timeout(30000) }); }
     catch (e) { busy += Date.now() - t0; note("сеть " + (e.cause?.code || e.name)); await sleep(1000 * 2 ** Math.min(n, 5)); continue; }
-    busy += Date.now() - t0; note(r.status);
+    busy += Date.now() - t0; note(r.status); { const g = lag[path.includes("/lots?") ? "lots" : "history"]; g[0]++; g[1] += Date.now() - t0; }
     const left = r.headers.get("x-ratelimit-remaining"), reset = untilReset(r.headers.get("x-ratelimit-reset"));
-    if (!shown) { shown = true; console.log(`Первый ответ сервера: HTTP ${r.status}, ${JSON.stringify(Object.fromEntries([...r.headers].filter(([k]) => /limit|retry|^server$/i.test(k))))}`); }
+    if (!shown) { shown = true; console.log(`Первый ответ сервера: HTTP ${r.status}, ${JSON.stringify(Object.fromEntries([...r.headers].filter(([k]) => /limit|retry|^server$|cache|^age$/i.test(k))))}`); }
     if (r.ok) { if (left !== null && +left <= 30 && reset) pausedUntil = Math.max(pausedUntil, Date.now() + reset); return r.json(); }
     if (r.status === 401 || r.status === 403) { const e = new Error("API не принял ключи (HTTP " + r.status + ")"); e.fatal = true; throw e; }
     if (r.status !== 429 && r.status < 500) return null;
@@ -73,16 +75,17 @@ function plus(x) {
   const L = Array.isArray(x.additional?.attributes) ? x.additional.attributes : [], by = t => L.find(a => (a?.type ?? 0) === t), a = by(0), d = by(1), c = by(2);
   return a && d && c && [a, d, c].every(v => known.has(v.definitionId)) ? { a: a.definitionId, d: d.definitionId, c: c.definitionId, qc: c.quality ?? 0 } : null;
 }
-async function history(id) {
-  const rows = [], pages = id === MODULE ? MODULE_PAGES : MAX_PAGES;
+async function history(id, folder) {
+  const rows = [], pages = PAGES[id] || (folder === "artefact" ? ART_PAGES : MAX_PAGES);
+  rows.full = false; // true, если выгрузка дошла до начала двух недель
   for (let p = 0; p < pages; p++) {
     const j = await api(`/${REGION}/auction/${id}/history?additional=true&limit=${PAGE}&offset=${p * PAGE}`);
-    if (!j?.prices?.length) break;
+    if (!j?.prices?.length) { rows.full = !!j; break; }
     for (const x of j.prices) {
       const t = Date.parse(x.time), u = x.price / x.amount;
       if (t > NOW - 14 * DAY && u > 0) rows.push({ t, u, a: x.amount, q: x.additional?.qlt ?? 0, l: x.additional?.ptn ?? 0, m: id === MODULE ? plus(x) : null });
     }
-    if (Date.parse(j.prices.at(-1).time) < NOW - 14 * DAY || (p + 1) * PAGE >= j.total) break;
+    if (Date.parse(j.prices.at(-1).time) < NOW - 14 * DAY || (p + 1) * PAGE >= j.total) { rows.full = true; break; }
   }
   return rows;
 }
@@ -132,14 +135,16 @@ async function build(o) {
   const id = o.data.split("/").pop().replace(".json", ""), folder = o.data.split("/")[2], L = o.name?.lines || {};
   const was = prevItems.get(id);
   if (was?.at && was.v < 1 && NOW - was.at < RARE_MS && PREV_D0 === D0) return { id, it: was };
-  const all = await history(id);
+  const all = await history(id, folder);
   if (!all.length) return { id };
   // По качеству делим артефакты, а ещё модули, ядра и всё остальное, где в продажах есть качество (кроме оружия и брони).
   const art = folder === "artefact" || (!["weapon", "armor"].includes(folder) && all.some(r => r.q > 0)), plain = all.filter(r => r.l === 0), base = !art && plain.length ? plain : all;
-  const days = Math.max(1, (NOW - Math.min(...all.map(r => r.t))) / DAY);
-  const it = { id, at: NOW, k: CATS[folder] || "Разное", ru: L.ru || L.en || id, en: L.en || id, i: o.icon, v: +(all.reduce((s, r) => s + r.a, 0) / days).toFixed(1) };
+  // За сколько дней эти продажи: при полной выгрузке 14, иначе от самой старой продажи до сейчас.
+  const age = (NOW - Math.min(...all.map(r => r.t))) / DAY, days = all.full && all.length < 30 ? 14 : Math.max(.05, age);
+  const it = { id, at: NOW, k: CATS[folder] || "Разное", ru: L.ru || L.en || id, en: L.en || id, i: o.icon, v: +(all.reduce((s, r) => s + r.a, 0) / days).toFixed(1), ...(days < 13 && { s: +days.toFixed(2) }) };
   const old = prevItems.get(id), lots = await lotsOf(id);
   countHours(all);
+  if (id === MODULE) modDays = +days.toFixed(1);
   if (id === MODULE) modRows = all.filter(r => r.m && r.q < 6).map(r => ({ g: REGION, s: "sale", q: r.q, p: r.u, ...r.m }));
   if (!art) {
     [it.p, it.n] = price(base); it.c = change(base); it.b = 0;
@@ -158,7 +163,7 @@ async function build(o) {
 const listing = await (await fetch(LISTING, { signal: AbortSignal.timeout(60000) })).json();
 { const have = new Set(listing.map(o => o.data.split("/").pop().replace(".json", "")));
   for (const [id, ru, en] of [...EXTRA.sold, ...EXTRA.maybe]) if (!have.has(id)) listing.push({ data: `/items/other/${id}.json`, icon: `/icons/other/x/${id}.png`, name: { lines: { ru, en: en || ru } } }); }
-let modRows = [];
+let modRows = [], modDays = 14;
 let queue = listing.filter(o => !["PERSONAL_ON_GET", "PERSONAL_DROP_ON_GET"].includes(o.status?.state));
 // Предметы без продаж проверяем раз в сутки, чтобы не тратить лимит API.
 const dead = new Set(new Date(NOW).getUTCHours() < 1 ? [] : prev.dead || []);
@@ -179,6 +184,7 @@ await Promise.all(Array.from({ length: WORKERS }, async () => {
   }
 }));
 clearInterval(beat); console.log(status());
+for (const k in lag) if (lag[k][0]) console.log(`Скорость ответа, ${k === "lots" ? "лоты" : "история"}: в среднем ${Math.round(lag[k][1] / lag[k][0])} мс, запросов ${lag[k][0]}.`);
 if (fatal) { console.error("::error::" + fatal.message); process.exit(1); }
 if (failed.length > total * .1 || items.length < 50) { console.error(`::error::Данные неполные: ошибок ${failed.length}, предметов ${items.length}. Старые цены остаются на сайте.`); process.exit(1); }
 if (queue.length) console.log(`::warning::Не успел проверить ${queue.length} предметов, у них остаются прошлые цены.`);
@@ -189,7 +195,7 @@ await writeFile(OUT, JSON.stringify({ updated: new Date().toISOString(), region:
 // Сколько дают за каждый плюс модуля. Пока продаж мало, остаётся прошлый расчёт.
 if (modRows.length >= 150) {
   const { shift, ...r } = fit(modRows);
-  await writeFile(MODS_OUT, JSON.stringify({ updated: new Date().toISOString(), region: REGION, source: "api", sales: modRows.length, ...r }));
+  await writeFile(MODS_OUT, JSON.stringify({ updated: new Date().toISOString(), region: REGION, source: "api", sales: modRows.length, days: modDays, ...r }));
   console.log(`Модули: расчёт по ${modRows.length} продажам.`);
 } else {
   if (PREV_URL) try { const r = await fetch(PREV_URL.replace("prices.json", "mods.json"), { signal: AbortSignal.timeout(20000) }); if (r.ok) { const live = await r.json(); if (live.base && live.updated > JSON.parse(await readFile(MODS_OUT, "utf8")).updated) await writeFile(MODS_OUT, JSON.stringify(live)); } } catch {}
