@@ -11,11 +11,12 @@ const OUT = process.env.OUT || "site/prices.json", MODS_OUT = process.env.MODS_O
 const EXTRA = JSON.parse(await readFile(new URL("../data/extra.json", import.meta.url), "utf8"));
 const MODULE = "1pyq", MODULE_PAGES = 15;
 const { STALZONE_CLIENT_ID: ID, STALZONE_CLIENT_SECRET: SECRET, PREV_URL } = process.env;
-const DAY = 864e5, NOW = Date.now(), PAGE = 200, MAX_PAGES = 3, WORKERS = 6;
+const DAY = 864e5, NOW = Date.now(), PAGE = 200, MAX_PAGES = 3, WORKERS = +(process.env.WORKERS || 24);
 const DEADLINE = NOW + 100 * 60e3;
 // После этого времени новые предметы не начинаем: у остальных остаются прошлые цены.
 const SOFT = NOW + +(process.env.SOFT_MIN || 25) * 60e3;
-// Лимит API общий с воркером Cloudflare, поэтому берём не больше 300 запросов в минуту.
+// Сервер отвечает по 4–5 секунд, поэтому спрашиваем в много потоков. Лимит API 400 запросов в минуту на ключ,
+// он общий с воркером Cloudflare, поэтому берём не больше 300.
 const GAP = +(process.env.GAP_MS || 200);
 // Редкие предметы (меньше продажи в день) обновляем раз в 3 часа, остальные каждый запуск.
 const RARE_MS = 3 * 36e5;
@@ -55,7 +56,7 @@ async function api(path) {
     busy += Date.now() - t0; note(r.status);
     const left = r.headers.get("x-ratelimit-remaining"), reset = untilReset(r.headers.get("x-ratelimit-reset"));
     if (!shown) { shown = true; console.log(`Первый ответ сервера: HTTP ${r.status}, ${JSON.stringify(Object.fromEntries([...r.headers].filter(([k]) => /limit|retry|^server$/i.test(k))))}`); }
-    if (r.ok) { if (left !== null && +left <= WORKERS && reset) pausedUntil = Math.max(pausedUntil, Date.now() + reset); return r.json(); }
+    if (r.ok) { if (left !== null && +left <= 30 && reset) pausedUntil = Math.max(pausedUntil, Date.now() + reset); return r.json(); }
     if (r.status === 401 || r.status === 403) { const e = new Error("API не принял ключи (HTTP " + r.status + ")"); e.fatal = true; throw e; }
     if (r.status !== 429 && r.status < 500) return null;
     const after = Number(r.headers.get("retry-after"));
