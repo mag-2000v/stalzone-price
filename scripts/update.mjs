@@ -160,7 +160,19 @@ async function build(o) {
   return { id, it };
 }
 
-const listing = await (await fetch(LISTING, { signal: AbortSignal.timeout(60000) })).json();
+// Список предметов игры. GitHub иногда отвечает страницей ошибки, поэтому пробуем несколько раз,
+// а если не вышло, проверяем то, что уже есть на сайте.
+async function getListing() {
+  for (let n = 0; n < 5; n++) {
+    try {
+      const r = await fetch(LISTING, { signal: AbortSignal.timeout(60000) }); if (!r.ok) throw new Error("HTTP " + r.status);
+      const j = await r.json(); if (Array.isArray(j) && j.length > 500) return j; throw new Error("список пустой");
+    } catch (e) { console.log(`Список предметов не загрузился (${e.message}), попытка ${n + 1} из 5.`); if (n < 4) await sleep(+(process.env.LIST_WAIT || 5000) * 2 ** n); }
+  }
+  console.log("::warning::Список предметов не загрузился, обновляю только то, что уже есть на сайте.");
+  return prev.items.map(i => ({ data: `/items/${i.i?.split("/")[2] || "other"}/${i.id}.json`, icon: i.i, name: { lines: { ru: i.ru, en: i.en || i.ru } } }));
+}
+const listing = await getListing();
 { const have = new Set(listing.map(o => o.data.split("/").pop().replace(".json", "")));
   for (const [id, ru, en] of [...EXTRA.sold, ...EXTRA.maybe]) if (!have.has(id)) listing.push({ data: `/items/other/${id}.json`, icon: `/icons/other/x/${id}.png`, name: { lines: { ru, en: en || ru } } }); }
 let modRows = [], modDays = 14;
