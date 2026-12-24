@@ -40,7 +40,7 @@ export async function update(env, now = Date.now()) {
   for (const id in prev.items) if (ids.has(id)) items[id] = prev.items[id];
   const headers = { "Client-Id": env.STALZONE_CLIENT_ID, "Client-Secret": env.STALZONE_CLIENT_SECRET };
   let i = 0, stop = "", chars = 0, ok = 0, start = 0;
-  await Promise.all(Array.from({ length: PARALLEL }, async () => {
+  await Promise.all(Array.from({ length: env.PARALLEL || PARALLEL }, async () => {
     while (i < list.length && !stop) {
       const [id, art] = list[i++];
       try {

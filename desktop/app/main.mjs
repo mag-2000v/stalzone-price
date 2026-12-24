@@ -125,7 +125,7 @@ async function tick() {
     const k = readKey(); if (!k) { liveMsg = "Ключ не читается. Введи его ещё раз."; return; }
     if (!watch || Date.now() - watchAt > 6e5) { const r = await fetch(SITE + "watch.json", { cache: "no-store", signal: AbortSignal.timeout(15000) }); if (r.ok) { watch = (await r.json()).items; watchAt = Date.now(); } }
     if (!watch) { liveMsg = "Не загрузился список вещей. Проверь интернет."; return; }
-    const m = await update({ STALZONE_CLIENT_ID: k.id, STALZONE_CLIENT_SECRET: k.secret, REGION: "EU", API_URL: API, WATCH: watch, MAX_CHARS: 2e7, DB });
+    const m = await update({ STALZONE_CLIENT_ID: k.id, STALZONE_CLIENT_SECRET: k.secret, REGION: "EU", API_URL: API, WATCH: watch, MAX_CHARS: 2e7, PARALLEL: 20, DB });
     if (m.startsWith("Обновлено")) { liveMsg = `Работает. ${m}, ${new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}.`; win?.webContents.send("live", mem); }
     if (/40[13]/.test(m)) { liveMsg = "Ключ не подошёл. Проверь ID и секрет."; pause = Infinity; }
     else if (/429/.test(m)) { liveMsg = "Лимит запросов API кончился, повторю через 2 минуты."; pause = Date.now() + 12e4; }
