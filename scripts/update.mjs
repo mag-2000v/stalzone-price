@@ -11,8 +11,10 @@ const OUT = process.env.OUT || "site/prices.json", MODS_OUT = process.env.MODS_O
 const EXTRA = JSON.parse(await readFile(new URL("../data/extra.json", import.meta.url), "utf8"));
 const MODULE = "1pyq", MODULE_PAGES = 15;
 const { STALZONE_CLIENT_ID: ID, STALZONE_CLIENT_SECRET: SECRET, PREV_URL } = process.env;
-const DAY = 864e5, NOW = Date.now(), PAGE = 200, MAX_PAGES = 3, WORKERS = 3;
+const DAY = 864e5, NOW = Date.now(), PAGE = 200, MAX_PAGES = 3, WORKERS = 6;
 const DEADLINE = NOW + 100 * 60e3;
+// После этого времени новые предметы не начинаем: у остальных остаются прошлые цены.
+const SOFT = NOW + +(process.env.SOFT_MIN || 25) * 60e3;
 // Лимит API общий с воркером Cloudflare, поэтому берём не больше 300 запросов в минуту.
 const GAP = +(process.env.GAP_MS || 200);
 // Редкие предметы (меньше продажи в день) обновляем раз в 3 часа, остальные каждый запуск.
@@ -35,7 +37,7 @@ if (!ID || !SECRET) {
   process.exit(0);
 }
 
-let pausedUntil = 0, slot = 0, calls = 0;
+let pausedUntil = 0, slot = 0, calls = 0, limited = 0;
 async function api(path) {
   for (let n = 0; n < 8; n++) {
     if (Date.now() > DEADLINE) throw new Error("Не хватило времени на сбор цен");
@@ -49,6 +51,7 @@ async function api(path) {
     if (r.status !== 429 && r.status < 500) return null;
     const after = Number(r.headers.get("retry-after"));
     const wait = after > 0 ? after * 1000 : Math.min(60000, 2000 * 2 ** n);
+    if (r.status === 429) limited++;
     if (r.status === 429) pausedUntil = Math.max(pausedUntil, Date.now() + wait); else await sleep(wait);
   }
   throw new Error("API не отвечает: " + path);
@@ -150,20 +153,25 @@ let queue = listing.filter(o => !["PERSONAL_ON_GET", "PERSONAL_DROP_ON_GET"].inc
 // Предметы без продаж проверяем раз в сутки, чтобы не тратить лимит API.
 const dead = new Set(new Date(NOW).getUTCHours() < 1 ? [] : prev.dead || []);
 queue = queue.filter(o => !dead.has(o.data.split("/").pop().replace(".json", "")));
+// Сначала то, что чаще продаётся: если времени не хватит, главные цены всё равно будут свежими.
+const sales = o => prevItems.get(o.data.split("/").pop().replace(".json", ""))?.v || 0;
+queue.sort((a, b) => sales(b) - sales(a));
 const total = queue.length, items = [], failed = [], newDead = new Set(dead);
 console.log(`Регион ${REGION}, предметов к проверке: ${total}`);
 let fatal = null;
 await Promise.all(Array.from({ length: WORKERS }, async () => {
-  while (queue.length && !fatal) {
+  while (queue.length && !fatal && Date.now() < SOFT) {
     const o = queue.shift();
+    if ((total - queue.length) % 250 === 0) console.log(`${total - queue.length} из ${total}, запросов ${calls}, пауз из-за лимита ${limited}, прошло ${Math.round((Date.now() - NOW) / 6e4)} мин.`);
     try { const r = await build(o); if (r.it) items.push(r.it); else newDead.add(r.id); }
     catch (e) { if (e.fatal || Date.now() > DEADLINE) fatal = e; else failed.push(o.data); }
   }
 }));
 if (fatal) { console.error("::error::" + fatal.message); process.exit(1); }
 if (failed.length > total * .1 || items.length < 50) { console.error(`::error::Данные неполные: ошибок ${failed.length}, предметов ${items.length}. Старые цены остаются на сайте.`); process.exit(1); }
+if (queue.length) console.log(`::warning::Не успел проверить ${queue.length} предметов, у них остаются прошлые цены.`);
 const have = new Set(items.map(i => i.id));
-for (const d of failed) { const old = prev.items.find(i => d.endsWith("/" + i.id + ".json")); if (old && !have.has(old.id)) items.push(old); }
+for (const d of [...failed, ...queue.map(o => o.data)]) { const old = prev.items.find(i => d.endsWith("/" + i.id + ".json")); if (old && !have.has(old.id)) items.push(old); }
 items.sort((a, b) => a.id < b.id ? -1 : 1);
 await writeFile(OUT, JSON.stringify({ updated: new Date().toISOString(), region: REGION, source: "api", hours: hours.some(Boolean) ? hours : null, items, dead: [...newDead] }));
 // Сколько дают за каждый плюс модуля. Пока продаж мало, остаётся прошлый расчёт.
@@ -175,4 +183,4 @@ if (modRows.length >= 150) {
   if (PREV_URL) try { const r = await fetch(PREV_URL.replace("prices.json", "mods.json"), { signal: AbortSignal.timeout(20000) }); if (r.ok) { const live = await r.json(); if (live.base && live.updated > JSON.parse(await readFile(MODS_OUT, "utf8")).updated) await writeFile(MODS_OUT, JSON.stringify(live)); } } catch {}
   console.log(`Модули: продаж с плюсами только ${modRows.length}, остаётся прошлый расчёт.`);
 }
-console.log(`Готово: ${items.length} предметов с ценами, ошибок ${failed.length}, запросов ${calls}.`);
+console.log(`Готово: ${items.length} предметов с ценами, ошибок ${failed.length}, запросов ${calls}, пауз из-за лимита ${limited}.`);
