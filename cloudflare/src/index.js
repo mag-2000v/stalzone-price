@@ -1,5 +1,5 @@
 // Каждую минуту обновляет самые дешёвые лоты вещей из «Топа».
-// Всё рассчитано на бесплатный тариф Cloudflare: до 47 запросов за запуск вместе с базой (лимит 50),
+// Всё рассчитано на бесплатный тариф Cloudflare: до 48 запросов за запуск вместе с базой (лимит 50),
 // одна запись в базу D1 за запуск, то есть 1440 в день (лимит 100 000). В KV столько записей бесплатно нельзя.
 const MAIN = 24, EXTRA = 20, PARALLEL = 6, MAX_CHARS = 450_000, KEY = "live";
 const TABLE = "CREATE TABLE IF NOT EXISTS live (k TEXT PRIMARY KEY, v TEXT NOT NULL)", READ = "SELECT v FROM live WHERE k = ?";
@@ -63,8 +63,18 @@ export async function update(env, now = Date.now()) {
   return `Обновлено вещей: ${ok}${stop ? ". " + stop : ""}`;
 }
 
+// Каждые 30 минут запускает полный сбор цен на GitHub: его собственное расписание опаздывает на часы.
+// Нужен секрет GH_TOKEN, ключ GitHub только для этого репозитория с правом Actions. Без него шаг пропускается.
+export async function startRobot(env, at) {
+  if (!env.GH_TOKEN || !env.GH_REPO || at.getUTCMinutes() % 30 !== 5) return false;
+  try {
+    const r = await fetch(`https://api.github.com/repos/${env.GH_REPO}/actions/workflows/update.yml/dispatches`, { method: "POST", body: '{"ref":"main"}', signal: AbortSignal.timeout(15000), headers: { Authorization: "Bearer " + env.GH_TOKEN, Accept: "application/vnd.github+json", "User-Agent": "stalzone-live", "X-GitHub-Api-Version": "2022-11-28" } });
+    await r.body?.cancel(); console.log("Полный сбор цен: " + (r.ok ? "запущен" : "GitHub ответил HTTP " + r.status)); return r.ok;
+  } catch (e) { console.log("Полный сбор цен: GitHub не ответил, " + e.name); return false; }
+}
+
 export default {
-  async scheduled(event, env, ctx) { console.log(await update(env)); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(startRobot(env, new Date(event.scheduledTime))); console.log(await update(env)); },
   async fetch(req, env) {
     const h = { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=20" };
     if (req.method !== "GET" && req.method !== "HEAD") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });

@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths-ignore: ["cloudflare/**", "desktop/**", "**.md", "scripts/probe.mjs", "scripts/cloudflare.mjs", ".github/workflows/probe.yml", ".github/workflows/cloudflare.yml", ".github/workflows/desktop.yml"]
 permissions:
   contents: read
   pages: write
