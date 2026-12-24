@@ -8,5 +8,9 @@ const files = {}; for (const f of ["rank.js", "app.js", "fast.json", "hist.json"
 for (const f of ["rank.js", "app.js", "fast.json"]) html = html.replace(`"${f}"`, `"${f}?v=${files[f]}"`);
 html = html.replace('<meta name="files" content="">', `<meta name="files" content="${Object.entries(files).map(([f, h]) => f + "?v=" + h).join(" ")}">`);
 html = html.replace('<link rel="stylesheet" href="style.css">', `<style>${String(await rd("style.css")).trim()}</style>`);
+// Версия самого сайта без учёта цен. По ver.json открытая страница раз в минуту узнаёт о новых ценах и о новой версии.
+const s = createHash("sha1").update(html.replace(/(fast|hist|catalog|mods)\.json\?v=\w+/g, "")).digest("hex").slice(0, 8);
+html = html.replace('<meta name="site" content="">', `<meta name="site" content="${s}">`);
+await writeFile(`${dir}/ver.json`, JSON.stringify({ u: JSON.parse(await rd("fast.json")).updated, s }));
 await writeFile(`${dir}/index.html`, html);
 console.log("Версии:", files);

@@ -7,3 +7,4 @@ desktop/dist/
 desktop/node_modules/
 site/fast.json
 site/hist.json
+site/ver.json

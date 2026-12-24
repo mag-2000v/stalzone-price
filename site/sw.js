@@ -1,5 +1,5 @@
 // Всё, кроме цен, берём из памяти телефона сразу. Цены всегда спрашиваем у сети, без интернета показываем последние.
-const SHELL="price-v8",ICONS="price-icons",DATA="sz-data";
+const SHELL="price-v9",ICONS="price-icons",DATA="sz-data";
 const FONTS=["tektur","golos"].flatMap(f=>["latin","latin-ext","cyrillic"].map(s=>`fonts/${f}-${s}.woff2`));
 const used=html=>[...html.matchAll(/[\w.-]+\?v=\w+/g)].map(m=>m[0]).filter(x=>!/^(fast|hist)/.test(x));
 self.addEventListener("install",e=>e.waitUntil((async()=>{
@@ -14,11 +14,14 @@ async function first(cache,req,old){ // сначала память, потом 
 }
 // Страницу показываем из памяти сразу, свежую качаем фоном. Если изменился сам сайт, а не только цены, говорим об этом странице.
 const code=html=>html.replace(/(fast|hist|catalog|mods)\.json\?v=\w+/g,"");
-async function renew(c,old){
-  const r=await fetch("./",{cache:"no-cache"});if(!r.ok)return;const html=await r.clone().text(),before=await old.text();if(html===before)return;
+async function renew(c,old,url="./"){
+  const r=await fetch(url,{cache:"no-cache"});if(!r.ok)return;const html=await r.clone().text(),before=await old.text();if(html===before)return;
   const fresh=code(html)!==code(before);if(fresh)await c.addAll([...new Set(used(html))]);
   await c.put("./",r);if(fresh)for(const w of await self.clients.matchAll())w.postMessage("new");
 }
+// Страница узнала из ver.json о новой версии и просит её скачать.
+self.addEventListener("message",e=>{const v=e.data?.renew;if(!v||!/^\w+$/.test(v))return;
+  e.waitUntil((async()=>{const c=await caches.open(SHELL),old=await c.match("./");if(old)await renew(c,old,"./?v="+v);e.source.postMessage("new")})().catch(()=>{}))});
 async function page(e){
   const c=await caches.open(SHELL),hit=await c.match("./");if(!hit)return fetch(e.request);
   e.waitUntil(renew(c,hit.clone()).catch(()=>{}));return hit;

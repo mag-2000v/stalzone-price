@@ -49,4 +49,4 @@ jobs:
           [ -z "$T" ] && { echo "::notice::Секрета ROBOT_TOKEN нет, сбор идёт по расписанию GitHub."; exit 0; }
           code=$(curl -s -o /tmp/a -w '%{http_code}' -X POST -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" -d '{"ref":"main"}' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/update.yml/dispatches")
           echo "Ответ GitHub: $code"
-          case "$code" in 2*) echo "Ключ работает, сбор цен запущен." ;; *) grep -o '"message": *"[^"]*"' /tmp/a; echo "::error::Ключ ROBOT_TOKEN не подходит"; exit 1 ;; esac
+          case "$code" in 2*) echo "Ключ работает, сбор цен запущен." ;; *) grep -o '"message": *"[^"]*"' /tmp/a; echo "::warning::Ключ ROBOT_TOKEN не подходит, пока сбор идёт по расписанию GitHub." ;; esac

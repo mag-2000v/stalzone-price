@@ -81,9 +81,9 @@ let sec="";
 const perTxt=x=>x>=1?"≈"+nf(Math.round(x))+" в день":"≈"+nf(Math.max(1,Math.round(x*7)))+" в неделю";
 // d.s: за сколько дней робот видит продажи. У ходовых вещей это меньше двух недель.
 const span=s=>!s||s>=13?"за 2 недели":s>=1.5?"за "+pl(Math.round(s),"день","дня","дней"):"за "+pl(Math.max(1,Math.round(s*24)),"час","часа","часов");
-const mins=t=>{const m=Math.max(0,Math.round((Date.now()-t)/6e4));return m?m+" мин. назад":"только что"};
-const age=()=>{if(liveOn())return`<p class="m"><span class="u">Лоты проверены ${mins(live.t)}.</span> Главные вещи обновляются ${deskKey?"каждые 30 секунд":"каждую минуту"}, остальные по очереди.</p>`;const h=(Date.now()-Date.parse(info.updated))/36e5;return h>1?`<p class="warn">Лоты собраны ${h<48?pl(Math.round(h),"час","часа","часов"):pl(Math.round(h/24),"день","дня","дней")} назад. Самые выгодные могли уже купить.</p>`:""};
-const ageAll=()=>liveOn()?`<p class="m">Вещи из «Топа» проверяются каждую минуту или чуть реже, остальные примерно раз в полчаса. У свежих лотов написано, когда их проверили.</p>`:age();
+const mins=t=>{const m=Math.max(0,Math.round((now()-t)/6e4));return m?m+" мин. назад":"только что"};
+const age=()=>{if(liveOn())return`<p class="m"><span class="u">Лоты обновляются сами.</span> Главные вещи ${deskKey?"каждые 30 секунд":"каждую минуту"}, остальные по очереди.</p>`;const h=(now()-Date.parse(info.updated))/36e5;return h>1?`<p class="warn">Лоты собраны ${h<48?pl(Math.round(h),"час","часа","часов"):pl(Math.round(h/24),"день","дня","дней")} назад. Самые выгодные могли уже купить.</p>`:""};
+const ageAll=()=>liveOn()?`<p class="m">Вещи из «Топа» проверяются каждую минуту или чуть реже, остальные при полном сборе цен. У свежих лотов написано, когда их проверили.</p>`:age();
 const V={
 price:{
   shell(){const s=st.price;return`<div class="head"><h1>За сколько продавать</h1><p>Нажми на предмет: увидишь цену, прибыль и до какой суммы его выгодно брать.</p></div>
@@ -134,7 +134,7 @@ ${s.t==="low"||s.t==="up"?`<label>Сначала<select data-f="s">${opts([["p",
     let R=[],draw;
     if(s.t==="low"){
       R=all.filter(([d,k,v])=>ok(d,k,v)&&v.b&&v.b<=bud).map(([d,k,v])=>({d,k,v,g:v.p*NET-v.b,r:(v.p*NET/v.b-1)*100})).filter(x=>x.r>=s.min).sort((a,b)=>s.s==="r"?b.r-a.r:b.g-a.g);
-      draw=x=>row(x.d,x.k,[["Лот стоит",sh(x.v.b)+" ₽"],["Обычно",sh(x.v.p)+" ₽"],["Прибыль "+pc(x.r),"+"+sh(x.g)+" ₽","u"]],x.r>=60?`<span class="warn">Слишком дёшево, проверь лот</span>`:fresh(x.d)?`<span class="u">лот проверен ${mins(x.d.bt)}</span>`:pl(cnt(x.d,x.v),"продажа","продажи","продаж")+" "+span(x.d.s));
+      draw=x=>row(x.d,x.k,[["Лот стоит",sh(x.v.b)+" ₽"],["Обычно",sh(x.v.p)+" ₽"],["Прибыль "+pc(x.r),"+"+sh(x.g)+" ₽","u"]],x.r>=60?`<span class="warn">Слишком дёшево, проверь лот</span>`:fresh(x.d,now())?`<span class="u">лот проверен ${mins(x.d.bt)}</span>`:pl(cnt(x.d,x.v),"продажа","продажи","продаж")+" "+span(x.d.s));
     }else if(s.t==="catch"){
       R=all.filter(([d,k,v])=>ok(d,k,v)&&v.q).map(([d,k,v])=>{const buy=v.p*NET/(1+m),sr=share(v,buy);return{d,k,v,buy,sr,pd:perDay(d,v)*sr,g:v.p*NET-buy}}).filter(x=>x.buy<=bud&&x.sr>=.05&&x.pd>=.2).sort((a,b)=>b.g*Math.min(b.pd,10)-a.g*Math.min(a.pd,10));
       draw=x=>row(x.d,x.k,[["Бери до",sh(x.buy)+" ₽"],["Продавай за",sh(x.v.p)+" ₽"],["Прибыль с 1 шт.","+"+sh(x.g)+" ₽","u"]],"таких продаж "+perTxt(x.pd));
@@ -229,18 +229,19 @@ function matrix(d,cur){
   return`<div class="mx"><table><thead><tr><th></th>${L.map(l=>`<th scope="col">${isArt(d)?"+"+l:"Цена"}</th>`).join("")}</tr></thead><tbody>${QN.map((n,q)=>`<tr><th scope="row"><span class="q" style="--c:${QC[q]}">${n}</span></th>${L.map(l=>{const k=q+"_"+l,v=d.w[k];if(!v)return`<td><span class="none">нет</span></td>`;const o=stat(v);
     return`<td><button data-v="${k}" aria-pressed="${k===cur}"><span class="num">${sh(v.p)}</span>${o.ok?spark(v,k===cur?"#fff":QC[q],72,20)+`<small>скачет ${o.sw}%</small>`:`<small${/ошибочную/.test(risk(d,k))||odd(d,q,l,v)?' class="warn">странная цена':">"+(v.lot?"только лот":v.e?"по лотам: "+v.o:d.src?perTxt(v.n/14):pl(v.n,"продажа","продажи","продаж"))}</small>`}</button></td>`}).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
-function card(){
+function card(s){
+  const draw=h=>{if(s)put(dlg,h);else dlg.innerHTML=h}; // s как в repaint: меняем только цифры
   const{d,k}=it,v=get(d,k),o=stat(v||{}),w=risk(d,k),c=v?chg(d,v):null,multi=m=>d.w&&v&&series(d,k,m).length>1;
-  if(d.none){dlg.innerHTML=`<div class="dh">${img(d)}<h2 id="dt">${esc(d.ru)}</h2><button data-fav aria-pressed="${fav.has(d.id)}" aria-label="В избранное">${STAR}</button><button data-x aria-label="Закрыть">${XX}</button></div><div class="db"><section><h3>Цены пока нет</h3><p>${d.k}${d.en!==d.ru?", "+esc(d.en):""}</p><p class="m">Сайт ещё не видел продаж этого предмета. Когда заработает обновление с ключом игры, цена появится здесь сама, если его продают на аукционе.</p><div class="act"><button data-copy>Скопировать название</button></div><p id="msg" class="m" role="status" style="margin:10px 0 0"></p></section></div>`;return}
+  if(d.none){draw(`<div class="dh">${img(d)}<h2 id="dt">${esc(d.ru)}</h2><button data-fav aria-pressed="${fav.has(d.id)}" aria-label="В избранное">${STAR}</button><button data-x aria-label="Закрыть">${XX}</button></div><div class="db"><section><h3>Цены пока нет</h3><p>${d.k}${d.en!==d.ru?", "+esc(d.en):""}</p><p class="m">Сайт ещё не видел продаж этого предмета. Как только его продадут на аукционе, цена появится здесь сама.</p><div class="act"><button data-copy>Скопировать название</button></div><p id="msg" class="m" role="status" style="margin:10px 0 0"></p></section></div>`);return}
   const graph=o.pts.length>=3;if(!graph||(it.mode!=="one"&&!multi(it.mode)))it.mode="one";
-  dlg.innerHTML=`<div class="dh">${img(d)}<h2 id="dt">${esc(d.ru)}</h2><button data-fav aria-pressed="${fav.has(d.id)}" aria-label="В избранное">${STAR}</button><button data-x aria-label="Закрыть">${XX}</button></div><div class="db">
+  draw(`<div class="dh">${img(d)}<h2 id="dt">${esc(d.ru)}</h2><button data-fav aria-pressed="${fav.has(d.id)}" aria-label="В избранное">${STAR}</button><button data-x aria-label="Закрыть">${XX}</button></div><div class="db">
 ${d.w?`<section><h3>${isArt(d)?"Редкость и заточка":"Редкость"}</h3>${matrix(d,k)}</section>`:""}
-${v?`<section><h3>${d.w?vname(k,d):"Цена"}</h3><div class="big"><div><span class="m">Обычная цена</span><span class="num">${f(v.p)}</span></div><div><span class="m">Продать быстро, −5%</span><span class="num">${f(v.p*.95)}</span></div>${v.b&&!v.lot?`<div><span class="m">Самый дешёвый лот${fresh(d)?", "+mins(d.bt):""}</span><span class="num">${f(v.b)}</span></div>`:""}${o.ok?`<div><span class="m">Гуляет за 2 недели</span><span class="num wrap">от ${sh(o.lo)} до ${sh(o.hi)} ₽</span></div>`:""}${c!=null?`<div><span class="m">За неделю</span><span class="num ${cls(c)}">${pc(c)}</span></div>`:""}<div><span class="m">${v.e?"Продаётся, все редкости":"Продаётся"}</span><span class="num">${v.lot?"нет продаж":(x=>x>=1?"≈"+nf(Math.round(x))+" в день":x*7>=1?"≈"+Math.round(x*7)+" в неделю":x>0?"реже раза в неделю":"неизвестно")(v.e?d.v||0:perDay(d,v))}</span></div></div>${w?`<p class="warn" style="margin:12px 0 0">${w}</p>`:""}${/^(1pyq|9yow)$/.test(d.id)?`<p style="margin:12px 0 0"><a href="#/mods">Сколько дают за каждый плюс модуля</a></p>`:""}${d.src?`<p class="m" style="margin:12px 0 0">Цена на вечер 23 декабря, источник: ${esc(d.src)}.</p>`:""}</section>
+${v?`<section><h3>${d.w?vname(k,d):"Цена"}</h3><div class="big"><div><span class="m">Обычная цена</span><span class="num">${f(v.p)}</span></div><div><span class="m">Продать быстро, −5%</span><span class="num">${f(v.p*.95)}</span></div>${v.b&&!v.lot?`<div><span class="m">Самый дешёвый лот${fresh(d,now())?", "+mins(d.bt):""}</span><span class="num">${f(v.b)}</span></div>`:""}${o.ok?`<div><span class="m">Гуляет за 2 недели</span><span class="num wrap">от ${sh(o.lo)} до ${sh(o.hi)} ₽</span></div>`:""}${c!=null?`<div><span class="m">За неделю</span><span class="num ${cls(c)}">${pc(c)}</span></div>`:""}<div><span class="m">${v.e?"Продаётся, все редкости":"Продаётся"}</span><span class="num">${v.lot?"нет продаж":(x=>x>=1?"≈"+nf(Math.round(x))+" в день":x*7>=1?"≈"+Math.round(x*7)+" в неделю":x>0?"реже раза в неделю":"неизвестно")(v.e?d.v||0:perDay(d,v))}</span></div></div>${w?`<p class="warn" style="margin:12px 0 0">${w}</p>`:""}${/^(1pyq|9yow)$/.test(d.id)?`<p style="margin:12px 0 0"><a href="#/mods">Сколько дают за каждый плюс модуля</a></p>`:""}${d.src?`<p class="m" style="margin:12px 0 0">Цена на вечер 23 декабря, источник: ${esc(d.src)}.</p>`:""}</section>
 <section><h3>Колебания цены</h3>${graph?`${multi("q")||multi("l")?`<div class="seg"><button data-mode="one" aria-pressed="${it.mode==="one"}">Цена</button>${multi("q")?`<button data-mode="q" aria-pressed="${it.mode==="q"}">Все редкости${isArt(d)?" на +"+k.split("_")[1]:""}</button>`:""}${multi("l")?`<button data-mode="l" aria-pressed="${it.mode==="l"}">Разная заточка</button>`:""}</div>`:""}<div class="ch" id="ch"></div><p class="m" style="margin-top:8px">${it.mode==="one"?o.ok?"Синяя полоса показывает, где цена держалась чаще всего за 2 недели.":"":"Насколько цена ушла от своего уровня в начале графика."}</p>${table()}`:`<p class="m">Графика пока нет: сайту нужны цены за каждый день. ${info.source==="api"?d.s<5?"Эту вещь покупают очень часто, поэтому видны только продажи "+span(d.s)+". История копится, график появится через несколько дней.":"Продаж этого варианта было слишком мало.":"Он появится после первого обновления с ключом игры."}</p>`}</section>
 <section><h3>Посчитать перекуп</h3><p class="m">Бери не дороже, чтобы заработать:</p><div class="buy">${[5,10,20].map(m=>{const x=Math.floor(v.p*NET/(1+m/100)),s=v.q?share(v,x):null;return`<button data-buy="${x}">${m}% прибыли<span class="num">${sh(x)} ₽</span>${s===null?"":`<span>${s<.05?"почти не бывает":"так дёшево "+Math.round(s*100)+"% продаж"}</span>`}</button>`}).join("")}</div>
 <div class="ctl"><label>Куплю за 1 шт., ₽<input id="cb" type="number" min="0" inputmode="numeric" value="${it.buy}"></label><label>Продам за 1 шт., ₽<input id="cs" type="number" min="0" inputmode="numeric" value="${it.sell}"></label><label>Количество<input id="cn" type="number" min="1" inputmode="numeric" value="${it.cnt}"></label></div><div class="big" id="res" aria-live="polite"></div>
-<div class="act"><button class="go" data-add>Добавить в мои сделки</button><button data-copy>Скопировать название</button></div><p id="msg" class="m" role="status" style="margin:10px 0 0"></p></section>${sharp(d,k)}`:`<p class="warn">Для этого варианта продаж нет. Выбери другой в таблице.</p>`}</div>`;
-  if(v){calc();if(graph)chart($("ch"),series(d,k,it.mode),it.mode!=="one")}
+<div class="act"><button class="go" data-add>Добавить в мои сделки</button><button data-copy>Скопировать название</button></div><p id="msg" class="m" role="status" style="margin:10px 0 0"></p></section>${sharp(d,k)}`:`<p class="warn">Для этого варианта продаж нет. Выбери другой в таблице.</p>`}</div>`);
+  if(v&&s!==1){calc();if(graph)chart($("ch"),series(d,k,it.mode),it.mode!=="one")}
 }
 function table(){const S=series(it.d,it.k,it.mode),I=[...new Set(S.flatMap(s=>stat(s.v).pts.map(p=>p.i)))].sort((a,b)=>b-a);return`<details><summary>Показать числами</summary><div class="tb"><table><thead><tr><th>День</th>${S.map(s=>`<th>${S.length>1?s.name:"Цена, ₽"}</th>`).join("")}${S.length===1?"<th>Продаж</th>":""}</tr></thead><tbody>${I.map(i=>`<tr><td>${day(i)}</td>${S.map(s=>`<td>${s.v.h[i]?nf(s.v.h[i]):""}</td>`).join("")}${S.length===1?`<td>${S[0].v.m?.[i]||""}</td>`:""}</tr>`).join("")}</tbody></table></div></details>`}
 function sharp(d,k){if(!d.w)return"";const q=k.split("_")[0],a=d.w[q+"_0"];if(!a||a.lot)return"";const R=Object.keys(d.w).filter(x=>x[0]===q&&!x.endsWith("_0")&&!d.w[x].lot).sort((x,y)=>x.split("_")[1]-y.split("_")[1]);if(!R.length)return"";
@@ -256,7 +257,7 @@ function route(){const[a,b,c]=location.hash.replace(/^#\/?/,"").split("/");if(a=
 // ---------- события ----------
 addEventListener("hashchange",route);
 // Нет маленькой иконки (новый предмет): берём большую из базы EXBO.
-document.addEventListener("error",e=>{const t=e.target;if(!t.classList?.contains("i"))return;const i=t.dataset.i;delete t.dataset.i;if(i&&!i.includes("/x/"))t.src=ICON+i;else t.removeAttribute("src")},true);
+document.addEventListener("error",e=>{const t=e.target;if(!t.classList?.contains("i"))return;const i=t.dataset.i;delete t.dataset.i;t.dataset.s??=t.getAttribute("src");if(i&&!i.includes("/x/"))t.src=ICON+i;else t.removeAttribute("src")},true);
 document.addEventListener("click",x=>{const o=x.target.closest("[data-open]");if(o){from=!dlg.open;location.hash="#/item/"+o.dataset.open}});
 main.addEventListener("click",x=>{const b=x.target.closest("button");if(!b)return;const s=st[sec];
   if(b.dataset.install!==undefined){const a=ask;ask=null;a?.prompt();a?.userChoice.then(()=>sec==="install"&&!installed()&&list());return}
@@ -281,13 +282,47 @@ dlg.addEventListener("click",x=>{if(x.target===dlg)return leave();const b=x.targ
 dlg.addEventListener("input",x=>{const k={cb:"buy",cs:"sell",cn:"cnt"}[x.target.id];if(k){it[k]=+x.target.value||0;calc()}});
 let rw=innerWidth;addEventListener("resize",()=>{if(innerWidth===rw)return;rw=innerWidth;if(it&&$("ch"))chart($("ch"),series(it.d,it.k,it.mode),it.mode!=="one")});
 
-// ---------- обновление ----------
-function ago(){const m=Math.max(0,Math.round((Date.now()-Date.parse(info.updated))/6e4));
-  $("upd").textContent="Регион "+info.region+". Цены за "+new Date(info.updated).toLocaleString("ru-RU",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"})+(m<60?` (${m} мин. назад)`:m<2880?` (${Math.round(m/60)} ч. назад)`:` (${Math.round(m/1440)} дн. назад)`)+(m>360?". Они могли устареть, проверь лоты в игре.":".");
-  $("src").innerHTML=info.source==="api"?'Цены берутся из <a href="https://eapi.stalzone.com">официального API STALZONE</a> и обновляются примерно раз в 30 минут, вещи из «Топа» примерно раз в минуту.':'Это стартовые цены с <a href="https://craftzone.drouz.com/auction">CraftZone</a> и <a href="https://stalzone.krum3l.dev">Stalzone Toolkit</a>, протоартефакт с <a href="https://sccore.ru/auction">SC CORE</a>, модули и ядра с <a href="https://noomachine.com/auction">Noomachine</a> и <a href="https://waypointlab.ru">WaypointLab</a>. Автообновление ещё не включено.'}
+// ---------- обновление без перезапуска ----------
+// Меняет на странице только то, что изменилось: иконки не мигают, прокрутка, фокус и набранный текст остаются на месте.
+const calm=matchMedia("(prefers-reduced-motion:reduce)"),flash=e=>calm.matches||e.animate([{backgroundColor:"rgba(154,183,255,.55)"},{backgroundColor:"transparent"}],1400);
+function morph(a,b,same=true){
+  const A=[...a.childNodes],B=[...b.childNodes];
+  B.forEach((n,i)=>{const o=A[i];if(!o)return void a.append(n);if(o.isEqualNode(n))return;
+    if(o.nodeType!==n.nodeType||o.nodeName!==n.nodeName)return void o.replaceWith(n);
+    if(o.nodeType!==1)return void(o.data=n.data);
+    if(/^(ch|res|msg)$/.test(o.id)||(o.nodeName==="IMG"&&o.dataset.s===n.getAttribute("src")))return;
+    const s=same&&o.dataset.open===n.dataset.open;if(s&&o.classList.contains("num")&&o.textContent!==n.textContent)flash(o);
+    for(const t of[...o.attributes])if(!n.hasAttribute(t.name)&&t.name!=="open")o.removeAttribute(t.name);
+    for(const t of n.attributes)if(o.getAttribute(t.name)!==t.value)o.setAttribute(t.name,t.value);
+    morph(o,n,s)});
+  A.slice(B.length).forEach(n=>n.remove());
+}
+const put=(el,h)=>{const t=document.createElement("template");t.innerHTML=h;morph(el,t.content)};
+// Пока палец или кнопка мыши нажаты, строки не двигаем, чтобы не открылся чужой предмет.
+let pressed=0,late=0,want=0,lastUse=0;
+addEventListener("pointerdown",()=>{pressed=Date.now()},true);for(const t of["pointerup","pointercancel"])addEventListener(t,()=>{pressed=0},true);
+for(const t of["pointerdown","keydown","wheel","touchmove"])addEventListener(t,()=>{lastUse=Date.now()},{passive:true,capture:true});
+// s: 1, если пришли только свежие лоты, 2, если пришли все цены.
+function repaint(s){
+  want=Math.max(want,s);clearTimeout(late);if(pressed&&Date.now()-pressed<5e3)return void(late=setTimeout(()=>repaint(want),300));
+  s=want;want=0;if(it&&BY.has(it.d.id)){it.d=BY.get(it.d.id);if(dlg.open)card(s)}
+  if(sec&&$("out"))put($("out"),V[sec].list());
+}
+// Таймеры в шапке. Часы телефона могут врать, поэтому сверяем их с временем сервера.
+let skew=0;const now=()=>Date.now()+skew;
+const clock=ms=>{const s=Math.max(0,Math.floor(ms/1e3)),m=Math.floor(s/60),h=Math.floor(m/60);return h>=48?pl(Math.round(h/24),"день","дня","дней"):h?h+" ч "+String(m%60).padStart(2,"0")+" мин":m+":"+String(s%60).padStart(2,"0")};
+function tick(){
+  if(!info.updated)return;const a=now()-Date.parse(info.updated),l=live?now()-live.t:0,set=(e,t)=>{if(e.textContent!==t)e.textContent=t};
+  $("tl").hidden=!live;if(live){set($("tl").querySelector("b"),clock(l));$("tl").classList.toggle("old",l>5*6e4)}
+  $("ta").hidden=false;set($("ta").querySelector("b"),clock(a));set($("tn"),navigator.onLine===false?"Нет интернета, показаны последние цены.":a>12*36e5?"Цены могли устареть, проверь лоты в игре.":"");
+}
+setInterval(()=>document.hidden||tick(),1e3);
+function head(){
+  const t=x=>new Date(x).toLocaleString("ru-RU",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"});tick();$("ta").title="Полный сбор цен: "+t(info.updated);if(live)$("tl").title="Лоты из «Топа»: "+t(live.t);
+  $("src").innerHTML=info.source==="api"?`Цены берутся из <a href="https://eapi.stalzone.com">официального API STALZONE</a>. Последний полный сбор: ${t(info.updated)}. Новые цены появляются на странице сами, перезапускать ничего не надо.`:'Это стартовые цены с <a href="https://craftzone.drouz.com/auction">CraftZone</a> и <a href="https://stalzone.krum3l.dev">Stalzone Toolkit</a>, протоартефакт с <a href="https://sccore.ru/auction">SC CORE</a>, модули и ядра с <a href="https://noomachine.com/auction">Noomachine</a> и <a href="https://waypointlab.ru">WaypointLab</a>. Автообновление ещё не включено.'}
 // Живые лоты «Топа» с Cloudflare. Адрес в <meta name="live">, пустой адрес выключает эту часть.
 const LIVE=document.querySelector('meta[name="live"]').content.trim();let live=null,liveAt=0;
-const liveOn=()=>!!live&&Date.now()-live.t<LIVE_MS;
+const liveOn=()=>!!live&&now()-live.t<LIVE_MS;
 function applyLive(){
   if(!live)return;
   for(const id in live.items){const d=BY.get(id),x=live.items[id];if(!d||x.t<=Date.parse(info.updated)-LIVE_MS)continue;d.bt=x.t;
@@ -295,27 +330,25 @@ function applyLive(){
     if(d.w){for(const k in d.w)set(d.w[k],x.b[k])}else set(d,x.b[""])}
 }
 async function getLive(){
-  if(!LIVE||deskKey||!info.updated||(!DK&&(document.hidden||(sec!=="flip"&&!it)))||Date.now()-liveAt<4e4)return;liveAt=Date.now();
-  try{const r=await fetch(LIVE);if(!r.ok)throw 0;const j=await r.json();if(!j.updated)return;gotLive(j,true)}catch{}
-  redraw();
+  if(!LIVE||deskKey||!info.updated||(!DK&&document.hidden)||Date.now()-liveAt<28e3)return;liveAt=Date.now();
+  try{const r=await fetch(LIVE);if(!r.ok)return;const j=await r.json();if(j.updated)gotLive(j)}catch{}
 }
-function gotLive(j,quiet){
-  live={t:Date.parse(j.updated),items:j.items};applyLive();if(!quiet)redraw();
+function gotLive(j){
+  const t=Date.parse(j.updated),fresh=live&&t>live.t;if(live&&!fresh)return;live={t,items:j.items};applyLive();repaint(1);head();if(fresh)flash($("tl"));
   DK?.deals(topList(D,{hasQ,live:true,min:1,nowN:60}).now.map(x=>({id:x.d.id,k:x.k,name:x.d.ru+(x.k?", "+vname(x.k,x.d).toLowerCase():""),b:x.v.b,p:x.v.p,g:x.g,r:x.r})));
 }
-function redraw(){
-  if(sec==="flip"&&!it&&!document.activeElement?.dataset?.f){const o=document.activeElement?.dataset?.open;list();if(o)main.querySelector(`[data-open="${CSS.escape(o)}"]`)?.focus({preventScroll:true})}
-}
-setInterval(getLive,6e4);document.addEventListener("visibilitychange",getLive);
 // Порядок: сразу показываем цены с прошлого входа, затем грузим новый лёгкий файл, после него историю для графиков.
-const BOOT=document.querySelector('link[as="fetch"]')?.getAttribute("href")||"prices.json";let light="",bootUpd="";
+const BOOT=document.querySelector('link[as="fetch"]')?.getAttribute("href")||"prices.json";let light="",bootUpd="",back=null;
 const box=async()=>{try{return await caches.open("sz-data")}catch{}};
 const keep=(k,t)=>box().then(c=>c?.put(k,new Response(t))).catch(()=>{});
 const kept=async k=>{const r=await(await box())?.match(k);return r?r.text():""};
-const busy=()=>!!it||main.contains(document.activeElement);
+const sig=()=>[hist,hasQ,info.source,cats([...D,...X])].join();
 function show(text,h){
   const j=JSON.parse(text);if(h)for(const d of j.items){const x=h.items[d.id];if(!x)continue;if(x.w){for(const k in x.w)if(d.w?.[k])Object.assign(d.w[k],x.w[k])}else Object.assign(d,x)}
-  const first=!info.updated;load(j);applyLive();if(first)route();else if(it&&BY.has(it.d.id)&&!/INPUT/.test(document.activeElement?.tagName)){const y=dlg.scrollTop;it.d=BY.get(it.d.id);card();dlg.scrollTop=y}else if(!busy())section(sec,true);ago();
+  const first=!info.updated,was=sig();load(j);applyLive();
+  if(first){route();if(back){if(it&&back.it){[it.buy,it.sell,it.cnt]=back.it;card()}scrollTo(0,back.y);dlg.scrollTop=back.dy;back=null}}
+  else{if(sig()!==was&&!it&&!main.contains(document.activeElement))section(sec,true);repaint(2)}
+  head();
 }
 async function more(){ // история цен
   const text=light,j=JSON.parse(text);if(!j.more)return;
@@ -324,16 +357,35 @@ async function more(){ // история цен
   if(light===text)show(text,h);
 }
 async function refresh(url){
-  try{let r=await fetch(url||BOOT.split("?")[0]+"?t="+Math.floor(Date.now()/3e5));if(!r.ok)r=await fetch("prices.json");if(!r.ok)throw new Error("HTTP "+r.status);
-    const t=await r.text(),u=JSON.parse(t).updated;if(url)bootUpd=u;if(!info.updated||u>info.updated||(url&&t!==light)){light=t;show(t);keep("fast.json",t);more().catch(console.error)}else ago()}
-  catch(e){if(info.updated)return ago();$("upd").textContent="Цены не загрузились.";main.innerHTML=`<div class="empty"><p>Не удалось загрузить цены. Проверь интернет и попробуй ещё раз.</p><button class="go" onclick="location.reload()">Загрузить снова</button></div>`;console.error(e)}}
+  try{let r=await fetch(url||BOOT.split("?")[0]+"?t="+Math.floor(Date.now()/3e4));if(!r.ok)r=await fetch("prices.json");if(!r.ok)throw new Error("HTTP "+r.status);
+    const t=await r.text(),u=JSON.parse(t).updated;if(url)bootUpd=u;
+    if(!info.updated||u>info.updated||(url&&t!==light)){const again=!!info.updated&&!url;light=t;show(t);keep("fast.json",t);more().catch(console.error);
+      if(again){flash($("ta"));$("say").textContent="Цены обновились.";if(M)getJ("mods.json?t="+encodeURIComponent(u)).then(m=>{if(m.base&&m.updated!==M.updated){M=m;repaint(2)}}).catch(()=>{})}}
+    else head()}
+  catch(e){if(info.updated)return head();$("ta").hidden=true;$("tn").textContent="Цены не загрузились.";main.innerHTML=`<div class="empty"><p>Не удалось загрузить цены. Проверь интернет и попробуй ещё раз.</p><button class="go" onclick="location.reload()">Загрузить снова</button></div>`;console.error(e)}}
+// Раз в минуту спрашиваем крошечный ver.json: u время последнего сбора цен, s версия самого сайта.
+const SITE=document.querySelector('meta[name="site"]')?.content||"",SW=navigator.serviceWorker;let verAt=0,swapOn=false;
+const ses={get(k){try{return JSON.parse(sessionStorage.getItem("sz-"+k))}catch{}},set(k,v){try{sessionStorage.setItem("sz-"+k,JSON.stringify(v));return true}catch{return false}}};
+async function check(){
+  if(!info.updated||(!DK&&document.hidden)||Date.now()-verAt<55e3)return;verAt=Date.now();
+  try{const r=await fetch("ver.json?t="+Math.floor(Date.now()/3e4),{cache:"no-store"});if(!r.ok)return refresh();
+    const d=Date.parse(r.headers.get("date"))+(+r.headers.get("age")||0)*1e3-Date.now();skew=Math.abs(d)>2e4?d:0;
+    const j=await r.json();if(j.u>info.updated)await refresh();
+    if(SITE&&j.s&&j.s!==SITE){const p=ses.get("try");if(p?.s===j.s&&Date.now()-p.t<6e5)return;if(!ses.set("try",{s:j.s,t:Date.now()}))return;
+      if(SW?.controller)SW.controller.postMessage({renew:j.s});else{swapOn=true;swap()}}
+  }catch{tick()}
+}
+// Вышла новая версия сайта: ставим её сами, когда человек секунд 20 ничего не трогает, и возвращаем на то же место.
+function swap(){
+  if(!swapOn||(!document.hidden&&Date.now()-lastUse<(/INPUT|SELECT/.test(document.activeElement?.tagName)?12e4:2e4)))return;swapOn=false;
+  ses.set("back",{t:Date.now(),st,y:scrollY,dy:dlg.scrollTop,it:it&&[it.buy,it.sell,it.cnt]});location.reload();
+}
+SW?.addEventListener("message",e=>{if(e.data==="new"){swapOn=true;swap()}});
+const beat=()=>{getLive();check();swap()};setInterval(beat,5e3);document.addEventListener("visibilitychange",()=>{tick();beat()});addEventListener("online",()=>{verAt=liveAt=0;beat()});
 (async()=>{
+  const b=ses.get("back");ses.set("back",null);if(b&&Date.now()-b.t<6e4){back=b;for(const k in b.st)if(st[k])Object.assign(st[k],b.st[k])}
   const net=refresh(BOOT);
   try{const t=await kept("fast.json");if(t&&!info.updated){light=t;show(t);more().catch(()=>{})}}catch(e){console.error(e)}
-  await net;const idle=window.requestIdleCallback||(f=>setTimeout(f,300));idle(()=>getCat().then(()=>loadMods()).catch(()=>{}));
+  await net;beat();const idle=window.requestIdleCallback||(f=>setTimeout(f,300));idle(()=>getCat().then(()=>loadMods()).catch(()=>{}));
 })();
-setInterval(()=>document.hidden||refresh(),3e5);
-// Вышла новая версия сайта: обновляем страницу, если человек ещё ничего не нажал, иначе когда он её свернёт.
-let used=false;for(const t of["pointerdown","keydown","wheel"])addEventListener(t,()=>{used=true},{passive:true});
-if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",e=>{if(e.data!=="new")return;if(!used)location.reload();else addEventListener("visibilitychange",()=>document.hidden&&location.reload(),{once:true})});
-if(location.protocol==="https:"&&"serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+if(location.protocol==="https:"&&SW)SW.register("sw.js").catch(()=>{});
