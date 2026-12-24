@@ -83,7 +83,7 @@ const perTxt=x=>x>=1?"≈"+nf(Math.round(x))+" в день":"≈"+nf(Math.max(1,
 const span=s=>!s||s>=13?"за 2 недели":s>=1.5?"за "+pl(Math.round(s),"день","дня","дней"):"за "+pl(Math.max(1,Math.round(s*24)),"час","часа","часов");
 const mins=t=>{const m=Math.max(0,Math.round((Date.now()-t)/6e4));return m?m+" мин. назад":"только что"};
 const age=()=>{if(liveOn())return`<p class="m"><span class="u">Лоты проверены ${mins(live.t)}.</span> Главные вещи обновляются ${deskKey?"каждые 30 секунд":"каждую минуту"}, остальные по очереди.</p>`;const h=(Date.now()-Date.parse(info.updated))/36e5;return h>1?`<p class="warn">Лоты собраны ${h<48?pl(Math.round(h),"час","часа","часов"):pl(Math.round(h/24),"день","дня","дней")} назад. Самые выгодные могли уже купить.</p>`:""};
-const ageAll=()=>liveOn()?`<p class="m">Вещи из «Топа» проверяются каждую минуту или чуть реже, остальные несколько раз в день. У свежих лотов написано, когда их проверили.</p>`:age();
+const ageAll=()=>liveOn()?`<p class="m">Вещи из «Топа» проверяются каждую минуту или чуть реже, остальные примерно раз в полчаса. У свежих лотов написано, когда их проверили.</p>`:age();
 const V={
 price:{
   shell(){const s=st.price;return`<div class="head"><h1>За сколько продавать</h1><p>Нажми на предмет: увидишь цену, прибыль и до какой суммы его выгодно брать.</p></div>
@@ -284,7 +284,7 @@ let rw=innerWidth;addEventListener("resize",()=>{if(innerWidth===rw)return;rw=in
 // ---------- обновление ----------
 function ago(){const m=Math.max(0,Math.round((Date.now()-Date.parse(info.updated))/6e4));
   $("upd").textContent="Регион "+info.region+". Цены за "+new Date(info.updated).toLocaleString("ru-RU",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"})+(m<60?` (${m} мин. назад)`:m<2880?` (${Math.round(m/60)} ч. назад)`:` (${Math.round(m/1440)} дн. назад)`)+(m>360?". Они могли устареть, проверь лоты в игре.":".");
-  $("src").innerHTML=info.source==="api"?'Цены берутся из <a href="https://eapi.stalzone.com">официального API STALZONE</a> и обновляются несколько раз в день.':'Это стартовые цены с <a href="https://craftzone.drouz.com/auction">CraftZone</a> и <a href="https://stalzone.krum3l.dev">Stalzone Toolkit</a>, протоартефакт с <a href="https://sccore.ru/auction">SC CORE</a>, модули и ядра с <a href="https://noomachine.com/auction">Noomachine</a> и <a href="https://waypointlab.ru">WaypointLab</a>. Автообновление ещё не включено.'}
+  $("src").innerHTML=info.source==="api"?'Цены берутся из <a href="https://eapi.stalzone.com">официального API STALZONE</a> и обновляются примерно раз в 30 минут, вещи из «Топа» примерно раз в минуту.':'Это стартовые цены с <a href="https://craftzone.drouz.com/auction">CraftZone</a> и <a href="https://stalzone.krum3l.dev">Stalzone Toolkit</a>, протоартефакт с <a href="https://sccore.ru/auction">SC CORE</a>, модули и ядра с <a href="https://noomachine.com/auction">Noomachine</a> и <a href="https://waypointlab.ru">WaypointLab</a>. Автообновление ещё не включено.'}
 // Живые лоты «Топа» с Cloudflare. Адрес в <meta name="live">, пустой адрес выключает эту часть.
 const LIVE=document.querySelector('meta[name="live"]').content.trim();let live=null,liveAt=0;
 const liveOn=()=>!!live&&Date.now()-live.t<LIVE_MS;

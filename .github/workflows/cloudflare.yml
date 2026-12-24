@@ -42,3 +42,11 @@ jobs:
           GH_TOKEN: ${{ secrets.ROBOT_TOKEN }}
         run: |
           node -e 'const o={};for(const k of ["STALZONE_CLIENT_ID","STALZONE_CLIENT_SECRET","GH_TOKEN"])if(process.env[k])o[k]=process.env[k];process.stdout.write(JSON.stringify(o))' | npx wrangler secret bulk
+      - name: Проверить ключ, который запускает сбор цен
+        env:
+          T: ${{ secrets.ROBOT_TOKEN }}
+        run: |
+          [ -z "$T" ] && { echo "::notice::Секрета ROBOT_TOKEN нет, сбор идёт по расписанию GitHub."; exit 0; }
+          code=$(curl -s -o /tmp/a -w '%{http_code}' -X POST -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" -d '{"ref":"main"}' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/update.yml/dispatches")
+          echo "Ответ GitHub: $code"
+          case "$code" in 2*) echo "Ключ работает, сбор цен запущен." ;; *) grep -o '"message": *"[^"]*"' /tmp/a; echo "::error::Ключ ROBOT_TOKEN не подходит"; exit 1 ;; esac
