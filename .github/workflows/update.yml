@@ -33,6 +33,7 @@ jobs:
           STALZONE_CLIENT_ID: ${{ secrets.STALZONE_CLIENT_ID }}
           STALZONE_CLIENT_SECRET: ${{ secrets.STALZONE_CLIENT_SECRET }}
           REGION: EU
+          QUICK: ${{ github.event_name == 'push' && '1' || '' }}
           PREV_URL: ${{ steps.pages.outputs.base_url }}/prices.json
       - name: Обновить список предметов игры
         run: node scripts/catalog.mjs

@@ -28,6 +28,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const median = a => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const round = n => n > 0 ? Math.max(1, Math.round(n)) : 0;
 
+// Оставляет расчёт модулей, который уже есть на сайте.
+async function keepMods() {
+  if (PREV_URL) try { const r = await fetch(PREV_URL.replace("prices.json", "mods.json"), { signal: AbortSignal.timeout(20000) }); if (r.ok) { const live = await r.json(); if (live.base && live.updated > JSON.parse(await readFile(MODS_OUT, "utf8")).updated) await writeFile(MODS_OUT, JSON.stringify(live)); } } catch {}
+}
 let prev = JSON.parse(await readFile(OUT, "utf8"));
 if (PREV_URL) try {
   const r = await fetch(PREV_URL, { signal: AbortSignal.timeout(20000) });
@@ -37,6 +41,13 @@ if (PREV_URL) try {
 if (!ID || !SECRET) {
   await writeFile(OUT, JSON.stringify(prev));
   console.log("::warning::Нет ключей STALZONE_CLIENT_ID и STALZONE_CLIENT_SECRET. Сайт работает на старых ценах.");
+  process.exit(0);
+}
+
+// После правки кода сайт выкладываем сразу, с ценами, которые уже на нём стоят, если им меньше часа.
+if (process.env.QUICK === "1" && prev.source === "api" && NOW - Date.parse(prev.updated) < 36e5) {
+  await writeFile(OUT, JSON.stringify(prev)); await keepMods();
+  console.log(`Правка кода: цены от ${prev.updated} остаются, предметов ${prev.items.length}.`);
   process.exit(0);
 }
 
@@ -210,7 +221,7 @@ if (modRows.length >= 150) {
   await writeFile(MODS_OUT, JSON.stringify({ updated: new Date().toISOString(), region: REGION, source: "api", sales: modRows.length, days: modDays, ...r }));
   console.log(`Модули: расчёт по ${modRows.length} продажам.`);
 } else {
-  if (PREV_URL) try { const r = await fetch(PREV_URL.replace("prices.json", "mods.json"), { signal: AbortSignal.timeout(20000) }); if (r.ok) { const live = await r.json(); if (live.base && live.updated > JSON.parse(await readFile(MODS_OUT, "utf8")).updated) await writeFile(MODS_OUT, JSON.stringify(live)); } } catch {}
+  await keepMods();
   console.log(`Модули: продаж с плюсами только ${modRows.length}, остаётся прошлый расчёт.`);
 }
 console.log(`Готово: ${items.length} предметов с ценами, ошибок ${failed.length}, запросов ${calls}, пауз из-за лимита ${limited}.`);
