@@ -5,7 +5,10 @@
 // Все вместе берут до 200 запросов в минуту из 400, которые сервер игры разрешает на один ключ. Остальное нужно полному сбору на GitHub.
 const PARTS = 5, HEAD = 26, TURN = 43, PARALLEL = 6, MAX_CHARS = 450_000;
 // Вещи, которые не проверялись дольше LATE, идут первыми, но не больше LATE_MAX за раз. Иначе тяжёлые вещи, на которых сервер отвечает медленно, застревают.
-const LATE = 4 * 6e4, LATE_MAX = 12;
+const LATE = 3.5 * 6e4, LATE_MAX = 16;
+// Лимит кончился: ждём его сброса и продолжаем, а не бросаем остаток списка. MAX_SENT держит нас в 50 запросах за запуск.
+const MAX_SENT = 47, sleep = ms => new Promise(r => setTimeout(r, ms));
+const untilReset = v => { v = Number(v); const ms = !(v > 0) ? 15e3 : v > 1e12 ? v - Date.now() : v > 1e9 ? v * 1000 - Date.now() : v * 1000; return Math.min(Math.max(ms, 1000), 45e3); };
 // Программа для ПК: MAIN вещей каждый раз и ещё EXTRA по очереди.
 const MAIN = 24, EXTRA = 20, PC_LIST = 70;
 const TABLE = "CREATE TABLE IF NOT EXISTS live (k TEXT PRIMARY KEY, v TEXT NOT NULL)", READ = "SELECT v FROM live WHERE k = ?",
@@ -71,12 +74,19 @@ export async function update(env, now = Date.now()) {
     await env.DB.prepare(WRITE).bind(KEY, JSON.stringify({ updated: new Date(t).toISOString(), part, region: env.REGION, cursor, start, items: out })).run();
   }
   const headers = { "Client-Id": env.STALZONE_CLIENT_ID, "Client-Secret": env.STALZONE_CLIENT_SECRET };
-  let i = 0, stop = "", chars = 0, ok = 0, start = 0;
+  let i = 0, stop = "", chars = 0, ok = 0, start = 0, sent = 0, until = 0, limited = 0;
   await Promise.all(Array.from({ length: env.PARALLEL || PARALLEL }, async () => {
     while (i < list.length && !stop) {
-      const [id, art] = list[i++];
+      if (Date.now() < until) await sleep(until - Date.now());
+      if (stop || i >= list.length) break;
+      const [id, art] = list[i++]; sent++;
       try {
         const q = await fetch(`${env.API_URL}/${env.REGION}/auction/${id}/lots?additional=true&limit=${art ? 100 : 40}&offset=0&order=asc&sort=buyout_price`, { headers, signal: AbortSignal.timeout(25000) });
+        if (q.status === 429 && !pc && ++limited <= PARALLEL * 2) {
+          until = Math.max(until, Date.now() + untilReset(q.headers.get("x-ratelimit-reset")) + 500 + Math.random() * 2500);
+          if (sent + list.length - i < MAX_SENT) list.push([id, art]);
+          await q.body?.cancel(); continue;
+        }
         if ([401, 403, 429].includes(q.status)) { stop = "API ответил HTTP " + q.status; await q.body?.cancel(); break; }
         if (!q.ok) { await q.body?.cancel(); continue; }
         const t = await q.text();
