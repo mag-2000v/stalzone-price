@@ -19,7 +19,7 @@ const DEADLINE = NOW + 100 * 60e3;
 const SOFT = NOW + +(process.env.SOFT_MIN || 25) * 60e3;
 // Сервер отвечает по 4–5 секунд, поэтому спрашиваем в много потоков. Лимит API 400 запросов в минуту на ключ,
 // он общий с воркером Cloudflare, поэтому берём не больше 300.
-const GAP = +(process.env.GAP_MS || 350);
+const GAP = +(process.env.GAP_MS || 420);
 // Редкие предметы (меньше продажи в день) обновляем раз в 3 часа, остальные каждый запуск.
 const RARE_MS = 3 * 36e5;
 
@@ -139,12 +139,13 @@ function change(rows) {
 
 // Лоты ходовых вещей всё время проверяют воркеры Cloudflare. Берём их готовые данные, если им меньше 5 минут и там все лоты,
 // чтобы не спрашивать сервер игры дважды.
-const LIVE = process.env.LIVE_URL, liveCache = { at: 0, items: {}, used: 0 };
+const LIVE = process.env.LIVE_URL, liveCache = { at: 0, items: {}, used: 0, ages: [] };
 async function liveLots(id, art) {
   if (!LIVE) return null;
   if (Date.now() - liveCache.at > 6e4) {
     liveCache.at = Date.now();
     try { const j = await (await fetch(LIVE, { signal: AbortSignal.timeout(15000) })).json(); for (const p of j.parts || []) for (const k in p.items) if (!(liveCache.items[k]?.t >= p.items[k].t)) liveCache.items[k] = p.items[k]; } catch {}
+    const T = Object.values(liveCache.items).map(x => (Date.now() - x.t) / 1000).sort((a, b) => a - b); if (T.length) liveCache.ages.push([T[T.length >> 1], T[Math.floor(T.length * .95)], T.at(-1), T.length]);
   }
   const x = liveCache.items[id], keys = Object.keys(x?.b || {});
   if (!x?.f || Date.now() - x.t > 3e5 || keys.some(k => k.includes("_") !== art)) return null;
@@ -222,6 +223,7 @@ await Promise.all(Array.from({ length: WORKERS }, async () => {
 }));
 clearInterval(beat); console.log(status());
 if (LIVE) console.log(`Лоты с Cloudflare: ${liveCache.used} вещей.`);
+if (liveCache.ages.length) console.log(`Возраст лотов с Cloudflare по минутам, секунд (середина/95%/самый старый): ${liveCache.ages.map(a => a.slice(0, 3).map(Math.round).join("/")).join(", ")}. Вещей: ${liveCache.ages.at(-1)[3]}.`);
 for (const k in lag) if (lag[k][0]) console.log(`Скорость ответа, ${k === "lots" ? "лоты" : "история"}: в среднем ${Math.round(lag[k][1] / lag[k][0])} мс, запросов ${lag[k][0]}.`);
 if (fatal) { console.error("::error::" + fatal.message); process.exit(1); }
 if (failed.length > total * .1 || items.length < 50) { console.error(`::error::Данные неполные: ошибок ${failed.length}, предметов ${items.length}. Старые цены остаются на сайте.`); process.exit(1); }
