@@ -2,6 +2,7 @@
 // Ключи берутся только из переменных окружения (GitHub Secrets), в файлы они не пишутся.
 import { readFile, writeFile } from "node:fs/promises";
 import { fit } from "./fit.mjs";
+import { token, unseal } from "./lock.mjs";
 
 const REGION = (process.env.REGION || "EU").toUpperCase();
 const API = process.env.API_URL || "https://eapi.stalzone.com";
@@ -30,13 +31,13 @@ const round = n => n > 0 ? Math.max(1, Math.round(n)) : 0;
 
 // Оставляет расчёт модулей, который уже есть на сайте.
 async function keepMods() {
-  if (PREV_URL) try { const r = await fetch(PREV_URL.replace("prices.json", "mods.json"), { signal: AbortSignal.timeout(20000) }); if (r.ok) { const live = await r.json(); if (live.base && live.updated > JSON.parse(await readFile(MODS_OUT, "utf8")).updated) await writeFile(MODS_OUT, JSON.stringify(live)); } } catch {}
+  if (PREV_URL) try { const r = await fetch(PREV_URL.replace("prices.json", "mods.json"), { signal: AbortSignal.timeout(20000) }); if (r.ok) { const live = JSON.parse(unseal(await r.text())); if (live.base && live.updated > JSON.parse(await readFile(MODS_OUT, "utf8")).updated) await writeFile(MODS_OUT, JSON.stringify(live)); } } catch {}
 }
 let prev = JSON.parse(await readFile(OUT, "utf8"));
 if (PREV_URL) try {
   const r = await fetch(PREV_URL, { signal: AbortSignal.timeout(20000) });
-  if (r.ok) { const live = await r.json(); if (live.items?.length && live.updated > prev.updated) prev = live; }
-} catch { console.log("Прошлых цен на сайте пока нет."); }
+  if (r.ok) { const live = JSON.parse(unseal(await r.text())); if (live.items?.length && live.updated > prev.updated) prev = live; }
+} catch (e) { console.log(`::warning::Прошлые цены с сайта не прочитались: ${e.message}`); }
 
 if (!ID || !SECRET) {
   await writeFile(OUT, JSON.stringify(prev));
@@ -144,7 +145,7 @@ async function liveLots(id, art) {
   if (!LIVE) return null;
   if (Date.now() - liveCache.at > 6e4) {
     liveCache.at = Date.now();
-    try { const j = await (await fetch(LIVE, { signal: AbortSignal.timeout(15000) })).json(); for (const p of j.parts || []) for (const k in p.items) if (!(liveCache.items[k]?.t >= p.items[k].t)) liveCache.items[k] = p.items[k]; } catch {}
+    try { const j = await (await fetch(LIVE, { ...(token && { method: "POST", body: token }), signal: AbortSignal.timeout(15000) })).json(); for (const p of j.parts || []) for (const k in p.items) if (!(liveCache.items[k]?.t >= p.items[k].t)) liveCache.items[k] = p.items[k]; } catch {}
     const T = Object.values(liveCache.items).map(x => (Date.now() - x.t) / 1000).sort((a, b) => a - b); if (T.length) liveCache.ages.push([T[T.length >> 1], T[Math.floor(T.length * .95)], T.at(-1), T.length]);
   }
   const x = liveCache.items[id], keys = Object.keys(x?.b || {});

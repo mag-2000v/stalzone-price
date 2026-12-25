@@ -6,7 +6,8 @@
 const PARTS = 5, HEAD = 26, TURN = 43, PARALLEL = 6, MAX_CHARS = 450_000;
 // Программа для ПК: MAIN вещей каждый раз и ещё EXTRA по очереди.
 const MAIN = 24, EXTRA = 20, PC_LIST = 70;
-const TABLE = "CREATE TABLE IF NOT EXISTS live (k TEXT PRIMARY KEY, v TEXT NOT NULL)", READ = "SELECT v FROM live WHERE k = ?";
+const TABLE = "CREATE TABLE IF NOT EXISTS live (k TEXT PRIMARY KEY, v TEXT NOT NULL)", READ = "SELECT v FROM live WHERE k = ?",
+  WRITE = "INSERT INTO live (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v";
 const round = n => Math.max(1, Math.round(n));
 
 // Самый дешёвый выкуп по каждому варианту. Для артефактов ключ "качество_заточка", для остальных пустая строка.
@@ -41,15 +42,17 @@ export function pick(watch, cursor, start = 0, head = MAIN, extra = EXTRA) {
 
 export async function update(env, now = Date.now()) {
   if (!env.STALZONE_CLIENT_ID || !env.STALZONE_CLIENT_SECRET) return "Нет ключей STALZONE_CLIENT_ID и STALZONE_CLIENT_SECRET";
-  let watch = env.WATCH; // программа для ПК передаёт список сама
+  let watch = env.WATCH, lock = ""; // программа для ПК передаёт список сама
   const pc = !!watch, part = pc ? 0 : +(env.PART || 0), KEY = part ? "live" + part : "live", head = pc ? MAIN : part ? 0 : HEAD, extra = pc ? EXTRA : part ? TURN : 0;
   if (!watch) {
     const r = await fetch(env.WATCH_URL, { signal: AbortSignal.timeout(10000) });
     if (!r.ok) return "Список вещей не загрузился: HTTP " + r.status;
-    watch = (await r.json()).items;
+    ({ items: watch, lock = "" } = await r.json());
   }
   watch = pc ? watch.slice(0, PC_LIST) : share(watch, part);
-  const saved = await env.DB.batch([env.DB.prepare(TABLE), env.DB.prepare(READ).bind(KEY)]);
+  const main = !pc && !part, saved = await env.DB.batch([env.DB.prepare(TABLE), env.DB.prepare(READ).bind(KEY), ...(main ? [env.DB.prepare(READ).bind("lock")] : [])]);
+  // lock: хеш пропуска. Он появляется в watch.json, когда на сайте включён пароль, и пропадает, когда пароль убрали.
+  if (main && (saved[2].results[0]?.v || "") !== lock) await env.DB.prepare(WRITE).bind("lock", lock).run();
   const prev = JSON.parse(saved[1].results[0]?.v || '{"items":{}}'), items = {}, ids = new Set(watch.map(w => w[0]));
   // Запуски Cloudflare могут идти внахлёст, поэтому очередь остальных вещей считаем от номера минуты, а не от прошлой записи.
   const turn = pc ? prev.cursor || 0 : Math.floor(now / 6e4) * extra, list = pick(watch, turn, prev.start || 0, head, extra), half = pc ? Math.min(MAIN, watch.length) : list.length >> 1;
@@ -58,7 +61,7 @@ export async function update(env, now = Date.now()) {
     const last = JSON.parse((await env.DB.batch([env.DB.prepare(TABLE), env.DB.prepare(READ).bind(KEY)]))[1].results[0]?.v || '{"items":{}}'), out = {};
     for (const id of ids) { const a = items[id], b = last.items[id], x = a && b ? (a.t >= b.t ? a : b) : a || b; if (x) out[id] = x; }
     const t = Math.max(...Object.values(out).map(x => x.t));
-    await env.DB.prepare("INSERT INTO live (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v").bind(KEY, JSON.stringify({ updated: new Date(t).toISOString(), part, region: env.REGION, cursor, start, items: out })).run();
+    await env.DB.prepare(WRITE).bind(KEY, JSON.stringify({ updated: new Date(t).toISOString(), part, region: env.REGION, cursor, start, items: out })).run();
   }
   const headers = { "Client-Id": env.STALZONE_CLIENT_ID, "Client-Secret": env.STALZONE_CLIENT_SECRET };
   let i = 0, stop = "", chars = 0, ok = 0, start = 0;
@@ -96,20 +99,30 @@ export async function startRobot(env, at) {
   } catch (e) { console.log("Полный сбор цен: GitHub не ответил, " + e.name); return false; }
 }
 
+// Если на сайте включён пароль, лоты отдаём только тому, кто прислал пропуск. Он приходит в теле POST, а не в адресе.
+async function allowed(lock, req) {
+  if (!lock) return true;
+  if (req.method !== "POST") return false;
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode((await req.text()).slice(0, 100)));
+  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("") === lock;
+}
+
 export default {
   async scheduled(event, env, ctx) { ctx.waitUntil(startRobot(env, new Date(event.scheduledTime))); console.log(await update(env)); },
   async fetch(req, env) {
     const h = { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=20" };
-    if (req.method !== "GET" && req.method !== "HEAD") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
-    const url = new URL(req.url);
+    if (!["GET", "HEAD", "POST"].includes(req.method)) return new Response(null, { status: 405, headers: { Allow: "GET, HEAD, POST" } });
+    const url = new URL(req.url), no = () => new Response('{"error":"Нужен пароль"}', { status: 401, headers: { ...h, "Cache-Control": "no-store" } });
     // /all отдаёт части всех воркеров. В t перечислены времена частей, которые у страницы уже есть, их не повторяем.
     // Строки из базы склеиваем как есть: разбирать JSON дорого для бесплатного лимита процессора.
     if (url.pathname === "/all") {
-      const have = new Set((url.searchParams.get("t") || "").split(",")), rows = await env.DB.prepare("SELECT v FROM live WHERE k LIKE 'live%' ORDER BY k").all().then(r => r.results, () => []);
+      const have = new Set((url.searchParams.get("t") || "").split(",")), all = await env.DB.prepare("SELECT k, v FROM live WHERE k LIKE 'live%' OR k = 'lock' ORDER BY k").all().then(r => r.results, () => []), rows = all.filter(r => r.k !== "lock");
+      if (!await allowed(all.find(r => r.k === "lock")?.v, req)) return no();
       return new Response(`{"parts":[${rows.map(r => r.v).filter(v => !have.has(v.slice(12, 36))).join()}]}`, { headers: { ...h, "Cache-Control": "public, max-age=5" } });
     }
     if (url.pathname !== "/" || +env.PART) return new Response("{}", { status: 404, headers: h });
     const v = await env.DB.prepare(READ).bind("live").first("v").catch(() => null); // до первого запуска таблицы ещё нет
+    if (v && !await allowed(await env.DB.prepare(READ).bind("lock").first("v"), req)) return no();
     return new Response(v || '{"items":{}}', { headers: h });
   },
 };

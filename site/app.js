@@ -12,6 +12,42 @@ const low=t=>t.toLowerCase().replace(/ё/g,"е").replace(/[«»]/g,"");
 const mem={get(k,d){try{return JSON.parse(localStorage.getItem("sz-"+k))??d}catch{return d}},set(k,v){try{localStorage.setItem("sz-"+k,JSON.stringify(v));return true}catch{return false}}};
 const cls=n=>n>0?"u":n<0?"d":"";
 
+// ---------- вход по паролю ----------
+// Когда пароль включён, файлы с ценами зашифрованы (scripts/lock.mjs). Ключ получается из пароля прямо на устройстве, сам пароль никуда не уходит.
+const LOCK=document.querySelector('meta[name="lock"]')?.content==="1",root=document.documentElement;
+let key=mem.get("key",null),locked=LOCK,gating=null;
+const enc=t=>new TextEncoder().encode(t),bytes=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0)),sealed=t=>t.startsWith('{"lock"');
+const shut=m=>Object.assign(new Error(m),{shut:true});
+async function unbox(k,t){const b=bytes(t);return crypto.subtle.decrypt({name:"AES-GCM",iv:b.subarray(0,12)},await crypto.subtle.importKey("raw",k,"AES-GCM",false,["decrypt"]),b.subarray(12))}
+async function unlock(t,k=key){
+  if(!sealed(t))return t;locked=true;if(!k)throw shut("");const j=JSON.parse(t);let f;
+  try{f=await unbox(bytes(k.k),j.k)}catch{throw shut("Пароль сменился. Введи новый.")}
+  return new Response(new Blob([await unbox(f,j.d)]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+}
+async function derive(p){
+  const raw=await crypto.subtle.importKey("raw",enc(p.trim().normalize("NFKC")),"PBKDF2",false,["deriveBits"]);
+  const k=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:enc("stalzone-price mag-2000v"),iterations:6e5},raw,256))));
+  return{k,t:[...new Uint8Array(await crypto.subtle.digest("SHA-256",enc("live "+k)))].map(x=>x.toString(16).padStart(2,"0")).join("")}; // t: пропуск к живым лотам
+}
+// Экран входа. Ждёт верный пароль и запоминает на устройстве ключ, поэтому второй раз спрашивать не надо.
+function gate(msg=""){
+  return gating??=new Promise(done=>{
+    root.classList.add("locked");dlg.open&&dlg.close();const g=document.createElement("form");g.id="gate";g.className="w";
+    g.innerHTML=`<h1>Вход</h1><p class="m">Введи пароль один раз, дальше это устройство его помнит. Нет пароля? Спроси у того, кто дал тебе ссылку.</p><input type="text" name="username" autocomplete="username" value="Прайс STALZONE" hidden><label>Пароль<input id="pw" type="password" name="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-describedby="pe"></label><label class="ck"><input type="checkbox" id="ps">Показать пароль</label><p id="pe" class="d" role="alert"></p><button class="go">Войти</button>`;
+    main.before(g);const pw=$("pw"),er=$("pe"),bt=g.querySelector("button");er.textContent=msg;pw.focus();
+    $("ps").onchange=e=>{pw.type=e.target.checked?"text":"password"};
+    g.onsubmit=async e=>{
+      e.preventDefault();if(bt.disabled)return;if(!pw.value.trim()){er.textContent="Введи пароль.";return pw.focus()}
+      bt.disabled=true;bt.textContent="Проверяю…";er.textContent="";
+      try{
+        if(!window.crypto?.subtle||!window.DecompressionStream)throw new Error("old");
+        const[k,t]=await Promise.all([derive(pw.value),fetch(BOOT).then(r=>r.ok?r.text():Promise.reject(new TypeError("HTTP "+r.status)))]);
+        await unlock(t,k);key=k;mem.set("key",k);g.remove();root.classList.remove("locked");gating=null;scrollTo(0,0);done();
+      }catch(x){er.textContent=x.shut?"Пароль не подошёл. Проверь язык клавиатуры, большие и маленькие буквы.":x.message==="old"?"Этот браузер слишком старый. Обнови его и попробуй снова.":"Нет связи. Проверь интернет и попробуй ещё раз.";bt.disabled=false;bt.textContent="Войти";pw.select();pw.focus()}
+    };
+  });
+}
+$("bye").onclick=async()=>{localStorage.removeItem("sz-key");try{await caches.delete("sz-data")}catch{}location.reload()};
 // ---------- данные ----------
 let info={items:[]},D=[],BY=new Map,LV=[0,15],hist=false,hasQ=false;
 let fav=new Set(mem.get("fav",[])),deals=mem.get("deals",[]);
@@ -27,7 +63,7 @@ function load(j){
 let CATALOG=[],X=[];
 // Версии файлов: файл с той же версией берётся из памяти телефона без сети.
 const FILES=Object.fromEntries((document.querySelector('meta[name="files"]')?.content||"").split(" ").filter(Boolean).map(x=>[x.split("?")[0],x])),ver=x=>FILES[x]||x;
-const getJ=async(u,o)=>{const r=await fetch(u,o);if(!r.ok)throw new Error(u+" "+r.status);return r.json()};
+const getJ=async(u,o)=>{const r=await fetch(u,o);if(!r.ok)throw new Error(u+" "+r.status);return JSON.parse(await unlock(await r.text()))};
 function addCat(){X=[];for(const[path,ru,en]of CATALOG){const id=path.split("/").pop();if(BY.has(id))continue;const i="/icons/"+path+".png",d={id,i,ru,en:en||ru,k:catOf(id,i),p:0,n:0,b:0,none:true};d.z=low(ru)+" "+low(d.en);X.push(d);BY.set(id,d)}}
 async function getCat(){try{CATALOG=await getJ(ver("catalog.json"));addCat();if(it)return;if(sec==="price"&&!main.contains(document.activeElement))section(sec,true);else if(sec==="price")list();const m=location.hash.match(/^#\/item\/([\w-]+)/);if(m&&BY.has(m[1]))route()}catch(e){console.error(e)}}
 // ---------- графики ----------
@@ -319,6 +355,7 @@ function tick(){
 setInterval(()=>document.hidden||tick(),1e3);
 function head(){
   const t=x=>new Date(x).toLocaleString("ru-RU",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"});tick();$("ta").title="Полный сбор цен: "+t(info.updated);if(live)$("tl").title="Последняя проверка лотов: "+t(live.t);
+  $("bye").hidden=!locked||!key;
   $("src").innerHTML=info.source==="api"?`Цены берутся из <a href="https://eapi.stalzone.com">официального API STALZONE</a>. Последний полный сбор: ${t(info.updated)}. Новые цены появляются на странице сами, перезапускать ничего не надо.`:'Это стартовые цены с <a href="https://craftzone.drouz.com/auction">CraftZone</a> и <a href="https://stalzone.krum3l.dev">Stalzone Toolkit</a>, протоартефакт с <a href="https://sccore.ru/auction">SC CORE</a>, модули и ядра с <a href="https://noomachine.com/auction">Noomachine</a> и <a href="https://waypointlab.ru">WaypointLab</a>. Автообновление ещё не включено.'}
 // Живые лоты «Топа» с Cloudflare. Адрес в <meta name="live">, пустой адрес выключает эту часть.
 const LIVE=document.querySelector('meta[name="live"]').content.trim();let live=null,liveAt=0;
@@ -330,8 +367,8 @@ function applyLive(){
     if(d.w){for(const k in d.w)set(d.w[k],x.b[k])}else set(d,x.b[""])}
 }
 async function getLive(){
-  if(!LIVE||!info.updated||(!DK&&document.hidden)||Date.now()-liveAt<28e3)return;liveAt=Date.now();
-  try{const r=await fetch(LIVE+"all?t="+Object.values(have).join());if(!r.ok)return;const j=await r.json();if(j.parts?.length){for(const p of j.parts)have[p.part||0]=p.updated;gotLive(...j.parts)}}catch{}
+  if(!LIVE||gating||!info.updated||(!DK&&document.hidden)||Date.now()-liveAt<28e3)return;liveAt=Date.now();
+  try{const r=await fetch(LIVE+"all?t="+Object.values(have).join(),locked&&key?{method:"POST",body:key.t}:{});if(!r.ok)return;const j=await r.json();if(j.parts?.length){for(const p of j.parts)have[p.part||0]=p.updated;gotLive(...j.parts)}}catch{}
 }
 const have={}; // время каждой части лотов, которая у страницы уже есть
 function gotLive(...L){
@@ -355,17 +392,17 @@ function show(text,h){
 }
 async function more(){ // история цен
   const text=light,j=JSON.parse(text);if(!j.more)return;
-  let h=null;try{h=JSON.parse(await kept("hist.json"))}catch{}
-  if(h?.updated!==j.updated){const r=await fetch(FILES["hist.json"]&&j.updated===bootUpd?ver("hist.json"):"hist.json?t="+Date.now());if(!r.ok)return;const t=await r.text();h=JSON.parse(t);if(h.updated!==j.updated)return;keep("hist.json",t)}
+  let h=null;try{h=JSON.parse(await unlock(await kept("hist.json")))}catch{}
+  if(h?.updated!==j.updated){const r=await fetch(FILES["hist.json"]&&j.updated===bootUpd?ver("hist.json"):"hist.json?t="+Date.now());if(!r.ok)return;const t=await r.text();h=JSON.parse(await unlock(t));if(h.updated!==j.updated)return;keep("hist.json",t)}
   if(light===text)show(text,h);
 }
 async function refresh(url){
   try{let r=await fetch(url||BOOT.split("?")[0]+"?t="+Math.floor(Date.now()/3e4));if(!r.ok)r=await fetch("prices.json");if(!r.ok)throw new Error("HTTP "+r.status);
-    const t=await r.text(),u=JSON.parse(t).updated;if(url)bootUpd=u;
-    if(!info.updated||u>info.updated||(url&&t!==light)){const again=!!info.updated&&!url;light=t;show(t);keep("fast.json",t);more().catch(console.error);
+    const raw=await r.text(),t=await unlock(raw),u=JSON.parse(t).updated;if(url)bootUpd=u;
+    if(!info.updated||u>info.updated||(url&&t!==light)){const again=!!info.updated&&!url;light=t;show(t);keep("fast.json",raw);more().catch(console.error);
       if(again){flash($("ta"));$("say").textContent="Цены обновились.";if(M)getJ("mods.json?t="+encodeURIComponent(u)).then(m=>{if(m.base&&m.updated!==M.updated){M=m;repaint(2)}}).catch(()=>{})}}
     else head()}
-  catch(e){if(info.updated)return head();$("ta").hidden=true;$("tn").textContent="Цены не загрузились.";main.innerHTML=`<div class="empty"><p>Не удалось загрузить цены. Проверь интернет и попробуй ещё раз.</p><button class="go" onclick="location.reload()">Загрузить снова</button></div>`;console.error(e)}}
+  catch(e){if(e.shut){await gate(e.message);return refresh(url)}if(info.updated)return head();$("ta").hidden=true;$("tn").textContent="Цены не загрузились.";main.innerHTML=`<div class="empty"><p>Не удалось загрузить цены. Проверь интернет и попробуй ещё раз.</p><button class="go" onclick="location.reload()">Загрузить снова</button></div>`;console.error(e)}}
 // Раз в минуту спрашиваем крошечный ver.json: u время последнего сбора цен, s версия самого сайта.
 const SITE=document.querySelector('meta[name="site"]')?.content||"",SW=navigator.serviceWorker;let verAt=0,swapOn=false;
 const ses={get(k){try{return JSON.parse(sessionStorage.getItem("sz-"+k))}catch{}},set(k,v){try{sessionStorage.setItem("sz-"+k,JSON.stringify(v));return true}catch{return false}}};
@@ -387,8 +424,10 @@ SW?.addEventListener("message",e=>{if(e.data==="new"){swapOn=true;swap()}});
 const beat=()=>{getLive();check();swap()};setInterval(beat,5e3);document.addEventListener("visibilitychange",()=>{tick();beat()});addEventListener("online",()=>{verAt=liveAt=0;beat()});
 (async()=>{
   const b=ses.get("back");ses.set("back",null);if(b&&Date.now()-b.t<6e4){back=b;for(const k in b.st)if(st[k])Object.assign(st[k],b.st[k])}
+  if(LOCK&&!key)await gate();
   const net=refresh(BOOT);
-  try{const t=await kept("fast.json");if(t&&!info.updated){light=t;show(t);more().catch(()=>{})}}catch(e){console.error(e)}
+  // Старые незашифрованные цены из памяти не показываем, если на сайте уже есть пароль.
+  try{const raw=await kept("fast.json"),t=LOCK&&!sealed(raw)?"":await unlock(raw);if(t&&!info.updated){light=t;show(t);more().catch(()=>{})}}catch(e){if(!e.shut)console.error(e)}
   await net;beat();const idle=window.requestIdleCallback||(f=>setTimeout(f,300));idle(()=>getCat().then(()=>loadMods()).catch(()=>{}));
 })();
 if(location.protocol==="https:"&&SW)SW.register("sw.js").catch(()=>{});

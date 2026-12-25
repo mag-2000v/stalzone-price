@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: "7,37 * * * *" # просим каждые 30 минут, на деле GitHub запускает раз в несколько часов
   workflow_dispatch:
+    inputs:
+      quick:
+        description: "Только выложить сайт, цены не собирать"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths-ignore: ["cloudflare/**", "desktop/**", "**.md", "scripts/cloudflare.mjs", ".github/workflows/cloudflare.yml", ".github/workflows/desktop.yml"]
@@ -33,8 +38,9 @@ jobs:
           STALZONE_CLIENT_ID: ${{ secrets.STALZONE_CLIENT_ID }}
           STALZONE_CLIENT_SECRET: ${{ secrets.STALZONE_CLIENT_SECRET }}
           REGION: EU
-          QUICK: ${{ github.event_name == 'push' && '1' || '' }}
+          QUICK: ${{ (github.event_name == 'push' || inputs.quick) && '1' || '' }}
           LIVE_URL: https://stalzone-live.mag2000v.workers.dev/all
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
           PREV_URL: ${{ steps.pages.outputs.base_url }}/prices.json
       - name: Обновить список предметов игры
         run: node scripts/catalog.mjs
@@ -42,6 +48,11 @@ jobs:
         run: node scripts/watch.mjs
       - name: Разделить цены на быстрый файл и историю
         run: node scripts/split.mjs
+      - name: Закрыть цены паролем, если он задан
+        run: node scripts/lock.mjs site
+        env:
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          STALZONE_CLIENT_SECRET: ${{ secrets.STALZONE_CLIENT_SECRET }}
       - name: Пометить версии файлов
         run: node scripts/stamp.mjs site
       - uses: actions/upload-pages-artifact@v3

@@ -39,6 +39,9 @@ nav a[aria-current]{color:#fff;border-color:var(--sky);background:var(--p2)}
 #inst{display:flex;align-items:center;gap:10px;background:var(--p2);padding-block:8px}#inst p{flex:1;margin:0;font-size:14px;line-height:1.35}#inst a{color:#fff;text-decoration:none;border-radius:6px;padding:9px 14px}#inst button{padding:0;width:44px;background:none;border:0;color:var(--mute)}
 .inst{width:100%;min-height:60px;font-size:20px;margin-bottom:12px}.steps{margin:12px 0 0;padding-left:22px}.steps li{margin-bottom:10px}
 main.w{padding-block:26px 48px}
+.locked nav,.locked .strip,.locked main,.locked #inst,.locked #src,.locked #bye,.locked #tophone{display:none!important}.locked body{padding-bottom:0}.locked .bar{padding-block:12px}
+#gate{display:grid;gap:14px;padding-block:clamp(28px,10vh,96px) 64px}#gate>*{width:100%;max-width:420px;margin:0;justify-self:center}#gate .go{min-height:52px;font-size:18px}#pe:empty{display:none}
+.ck{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px;cursor:pointer}.ck input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(--blue)}
 .head{display:grid;gap:8px;margin-bottom:18px}.head p{margin:0;color:var(--mute)}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:3px;margin:0 -3px 12px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .chips button{flex:none;padding:8px 14px}.chips button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:700}
