@@ -4,6 +4,8 @@
 // две записи в базу D1 за запуск, то есть 14 400 в день (лимит 100 000). В KV столько записей бесплатно нельзя.
 // Все вместе берут до 200 запросов в минуту из 400, которые сервер игры разрешает на один ключ. Остальное нужно полному сбору на GitHub.
 const PARTS = 5, HEAD = 26, TURN = 43, PARALLEL = 6, MAX_CHARS = 450_000;
+// Вещи, которые не проверялись дольше LATE, идут первыми, но не больше LATE_MAX за раз. Иначе тяжёлые вещи, на которых сервер отвечает медленно, застревают.
+const LATE = 4 * 6e4, LATE_MAX = 12;
 // Программа для ПК: MAIN вещей каждый раз и ещё EXTRA по очереди.
 const MAIN = 24, EXTRA = 20, PC_LIST = 70;
 const TABLE = "CREATE TABLE IF NOT EXISTS live (k TEXT PRIMARY KEY, v TEXT NOT NULL)", READ = "SELECT v FROM live WHERE k = ?",
@@ -40,6 +42,11 @@ export function pick(watch, cursor, start = 0, head = MAIN, extra = EXTRA) {
   return main.concat(Array.from({ length: n }, (_, i) => rest[(from + i) % rest.length]));
 }
 
+export function urgent(list, watch, items, now) {
+  const age = w => now - (items[w[0]]?.t || 0), late = watch.filter(w => age(w) > LATE).sort((a, b) => age(b) - age(a)).slice(0, LATE_MAX), ids = new Set(late.map(w => w[0]));
+  return late.concat(list.filter(w => !ids.has(w[0]))).slice(0, list.length);
+}
+
 export async function update(env, now = Date.now()) {
   if (!env.STALZONE_CLIENT_ID || !env.STALZONE_CLIENT_SECRET) return "Нет ключей STALZONE_CLIENT_ID и STALZONE_CLIENT_SECRET";
   let watch = env.WATCH, lock = ""; // программа для ПК передаёт список сама
@@ -55,7 +62,7 @@ export async function update(env, now = Date.now()) {
   if (main && (saved[2].results[0]?.v || "") !== lock) await env.DB.prepare(WRITE).bind("lock", lock).run();
   const prev = JSON.parse(saved[1].results[0]?.v || '{"items":{}}'), items = {}, ids = new Set(watch.map(w => w[0]));
   // Запуски Cloudflare могут идти внахлёст, поэтому очередь остальных вещей считаем от номера минуты, а не от прошлой записи.
-  const turn = pc ? prev.cursor || 0 : Math.floor(now / 6e4) * extra, list = pick(watch, turn, prev.start || 0, head, extra), half = pc ? Math.min(MAIN, watch.length) : list.length >> 1;
+  const turn = pc ? prev.cursor || 0 : Math.floor(now / 6e4) * extra, queue = pick(watch, turn, prev.start || 0, head, extra), list = pc ? queue : urgent(queue, watch, prev.items, now), half = pc ? Math.min(MAIN, watch.length) : list.length >> 1;
   // Перед записью перечитываем базу: по каждой вещи остаётся самая свежая проверка.
   async function save(cursor) {
     const last = JSON.parse((await env.DB.batch([env.DB.prepare(TABLE), env.DB.prepare(READ).bind(KEY)]))[1].results[0]?.v || '{"items":{}}'), out = {};
@@ -69,7 +76,7 @@ export async function update(env, now = Date.now()) {
     while (i < list.length && !stop) {
       const [id, art] = list[i++];
       try {
-        const q = await fetch(`${env.API_URL}/${env.REGION}/auction/${id}/lots?additional=true&limit=${art ? 100 : 40}&offset=0&order=asc&sort=buyout_price`, { headers, signal: AbortSignal.timeout(15000) });
+        const q = await fetch(`${env.API_URL}/${env.REGION}/auction/${id}/lots?additional=true&limit=${art ? 100 : 40}&offset=0&order=asc&sort=buyout_price`, { headers, signal: AbortSignal.timeout(25000) });
         if ([401, 403, 429].includes(q.status)) { stop = "API ответил HTTP " + q.status; await q.body?.cancel(); break; }
         if (!q.ok) { await q.body?.cancel(); continue; }
         const t = await q.text();

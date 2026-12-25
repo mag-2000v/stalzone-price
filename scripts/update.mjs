@@ -224,7 +224,7 @@ await Promise.all(Array.from({ length: WORKERS }, async () => {
 }));
 clearInterval(beat); console.log(status());
 if (LIVE) console.log(`Лоты с Cloudflare: ${liveCache.used} вещей.`);
-if (liveCache.ages.length) console.log(`Возраст лотов с Cloudflare по минутам, секунд (середина/95%/самый старый): ${liveCache.ages.map(a => a.slice(0, 3).map(Math.round).join("/")).join(", ")}. Вещей: ${liveCache.ages.at(-1)[3]}.`);
+if (liveCache.ages.length) console.log(`Возраст лотов с Cloudflare по минутам, секунд (середина/95%/самый старый): ${liveCache.ages.map(a => a.slice(0, 3).map(Math.round).join("/")).join(", ")}. Вещей: ${liveCache.ages.at(-1)[3]}. Дольше всех ждали: ${Object.entries(liveCache.items).sort((a, b) => a[1].t - b[1].t).slice(0, 12).map(([id, x]) => id + " " + Math.round((liveCache.at - x.t) / 1000)).join(", ")}.`);
 for (const k in lag) if (lag[k][0]) console.log(`Скорость ответа, ${k === "lots" ? "лоты" : "история"}: в среднем ${Math.round(lag[k][1] / lag[k][0])} мс, запросов ${lag[k][0]}.`);
 if (fatal) { console.error("::error::" + fatal.message); process.exit(1); }
 if (failed.length > total * .1 || items.length < 50) { console.error(`::error::Данные неполные: ошибок ${failed.length}, предметов ${items.length}. Старые цены остаются на сайте.`); process.exit(1); }
