@@ -19,7 +19,7 @@ const DEADLINE = NOW + 100 * 60e3;
 const SOFT = NOW + +(process.env.SOFT_MIN || 25) * 60e3;
 // Сервер отвечает по 4–5 секунд, поэтому спрашиваем в много потоков. Лимит API 400 запросов в минуту на ключ,
 // он общий с воркером Cloudflare, поэтому берём не больше 300.
-const GAP = +(process.env.GAP_MS || 200);
+const GAP = +(process.env.GAP_MS || 350);
 // Редкие предметы (меньше продажи в день) обновляем раз в 3 часа, остальные каждый запуск.
 const RARE_MS = 3 * 36e5;
 
@@ -137,7 +137,21 @@ function change(rows) {
   return a.length > 2 && b.length > 2 ? Math.round((median(a.map(r => r.u)) / median(b.map(r => r.u)) - 1) * 100) : null;
 }
 
-async function lotsOf(id) {
+// Лоты ходовых вещей всё время проверяют воркеры Cloudflare. Берём их готовые данные, если им меньше 5 минут и там все лоты,
+// чтобы не спрашивать сервер игры дважды.
+const LIVE = process.env.LIVE_URL, liveCache = { at: 0, items: {}, used: 0 };
+async function liveLots(id, art) {
+  if (!LIVE) return null;
+  if (Date.now() - liveCache.at > 6e4) {
+    liveCache.at = Date.now();
+    try { const j = await (await fetch(LIVE, { signal: AbortSignal.timeout(15000) })).json(); for (const p of j.parts || []) for (const k in p.items) if (!(liveCache.items[k]?.t >= p.items[k].t)) liveCache.items[k] = p.items[k]; } catch {}
+  }
+  const x = liveCache.items[id], keys = Object.keys(x?.b || {});
+  if (!x?.f || Date.now() - x.t > 3e5 || keys.some(k => k.includes("_") !== art)) return null;
+  liveCache.used++; return keys.map(k => ({ u: x.b[k], q: +k.split("_")[0] || 0, l: +k.split("_")[1] || 0 }));
+}
+async function lotsOf(id, art) {
+  const ready = await liveLots(id, art); if (ready) return ready;
   const j = await api(`/${REGION}/auction/${id}/lots?additional=true&limit=${PAGE}&offset=0&order=asc&sort=buyout_price`).catch(e => { if (e.fatal) throw e; return null; });
   return (j?.lots || []).filter(x => x.buyoutPrice > 0).map(x => ({ u: round(x.buyoutPrice / x.amount), q: x.additional?.qlt ?? 0, l: x.additional?.ptn ?? 0 }));
 }
@@ -153,7 +167,7 @@ async function build(o) {
   // За сколько дней эти продажи: при полной выгрузке 14, иначе от самой старой продажи до сейчас.
   const age = (NOW - Math.min(...all.map(r => r.t))) / DAY, days = all.full && all.length < 30 ? 14 : Math.max(.05, age);
   const it = { id, at: NOW, k: CATS[folder] || "Разное", ru: L.ru || L.en || id, en: L.en || id, i: o.icon, v: +(all.reduce((s, r) => s + r.a, 0) / days).toFixed(1), ...(days < 13 && { s: +days.toFixed(2) }) };
-  const old = prevItems.get(id), lots = await lotsOf(id);
+  const old = prevItems.get(id), lots = await lotsOf(id, art);
   countHours(all);
   if (id === MODULE) modDays = +days.toFixed(1);
   if (id === MODULE) modRows = all.filter(r => r.m && r.q < 6).map(r => ({ g: REGION, s: "sale", q: r.q, p: r.u, ...r.m }));
@@ -207,6 +221,7 @@ await Promise.all(Array.from({ length: WORKERS }, async () => {
   }
 }));
 clearInterval(beat); console.log(status());
+if (LIVE) console.log(`Лоты с Cloudflare: ${liveCache.used} вещей.`);
 for (const k in lag) if (lag[k][0]) console.log(`Скорость ответа, ${k === "lots" ? "лоты" : "история"}: в среднем ${Math.round(lag[k][1] / lag[k][0])} мс, запросов ${lag[k][0]}.`);
 if (fatal) { console.error("::error::" + fatal.message); process.exit(1); }
 if (failed.length > total * .1 || items.length < 50) { console.error(`::error::Данные неполные: ошибок ${failed.length}, предметов ${items.length}. Старые цены остаются на сайте.`); process.exit(1); }

@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths-ignore: ["cloudflare/**", "desktop/**", "**.md", "scripts/cloudflare.mjs", "scripts/probe.mjs", ".github/workflows/probe.yml", ".github/workflows/cloudflare.yml", ".github/workflows/desktop.yml"]
+    paths-ignore: ["cloudflare/**", "desktop/**", "**.md", "scripts/cloudflare.mjs", ".github/workflows/cloudflare.yml", ".github/workflows/desktop.yml"]
 permissions:
   contents: read
   pages: write
@@ -34,6 +34,7 @@ jobs:
           STALZONE_CLIENT_SECRET: ${{ secrets.STALZONE_CLIENT_SECRET }}
           REGION: EU
           QUICK: ${{ github.event_name == 'push' && '1' || '' }}
+          LIVE_URL: https://stalzone-live.mag2000v.workers.dev/all
           PREV_URL: ${{ steps.pages.outputs.base_url }}/prices.json
       - name: Обновить список предметов игры
         run: node scripts/catalog.mjs

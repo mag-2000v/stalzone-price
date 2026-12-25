@@ -1,7 +1,11 @@
-// Каждую минуту обновляет самые дешёвые лоты вещей из «Топа».
-// Всё рассчитано на бесплатный тариф Cloudflare: до 48 запросов за запуск вместе с базой (лимит 50),
-// две записи в базу D1 за запуск, то есть 2880 в день (лимит 100 000). В KV столько записей бесплатно нельзя.
-const MAIN = 24, EXTRA = 20, PARALLEL = 6, MAX_CHARS = 450_000, KEY = "live";
+// Обновляет самые дешёвые лоты примерно 400 самых ходовых вещей. Работают пять одинаковых воркеров, у каждого своя часть списка (PART):
+// 0 проверяет HEAD главных вещей каждую минуту, остальные четыре делят между собой весь остаток и проходят его примерно за 2 минуты.
+// Всё рассчитано на бесплатный тариф Cloudflare: 5 расписаний на аккаунт, до 50 запросов наружу за запуск,
+// две записи в базу D1 за запуск, то есть 14 400 в день (лимит 100 000). В KV столько записей бесплатно нельзя.
+// Все вместе берут до 200 запросов в минуту из 400, которые сервер игры разрешает на один ключ. Остальное нужно полному сбору на GitHub.
+const PARTS = 5, HEAD = 26, TURN = 43, PARALLEL = 6, MAX_CHARS = 450_000;
+// Программа для ПК: MAIN вещей каждый раз и ещё EXTRA по очереди.
+const MAIN = 24, EXTRA = 20, PC_LIST = 70;
 const TABLE = "CREATE TABLE IF NOT EXISTS live (k TEXT PRIMARY KEY, v TEXT NOT NULL)", READ = "SELECT v FROM live WHERE k = ?";
 const round = n => Math.max(1, Math.round(n));
 
@@ -18,33 +22,43 @@ export function cheapest(lots, art) {
   return b;
 }
 
-// Первые MAIN вещей проверяем каждый раз, остальные по очереди.
+// Часть списка для одного воркера. Артефакты отвечают тяжелее, поэтому раздаём их поровну и перемешиваем с остальными.
+export function share(watch, part) {
+  if (!part) return watch.slice(0, HEAD);
+  const deal = L => L.filter((_, i) => i % (PARTS - 1) === part - 1), rest = watch.slice(HEAD), a = deal(rest.filter(w => w[1])), b = deal(rest.filter(w => !w[1])), n = a.length + b.length, out = [];
+  for (let i = 0, x = 0, y = 0; i < n; i++) out.push(y >= b.length || (x < a.length && x * n <= i * a.length) ? a[x++] : b[y++]);
+  return out;
+}
+
+// Первые head вещей проверяем каждый раз, из остальных по очереди берём extra.
 // start: с какой вещи начать, если прошлый запуск остановился на полпути из-за больших ответов.
-export function pick(watch, cursor, start = 0) {
-  const top = watch.slice(0, MAIN), s = start % (top.length || 1), main = top.slice(s).concat(top.slice(0, s)), rest = watch.slice(MAIN);
+export function pick(watch, cursor, start = 0, head = MAIN, extra = EXTRA) {
+  const top = watch.slice(0, head), s = start % (top.length || 1), main = top.slice(s).concat(top.slice(0, s)), rest = watch.slice(head);
   if (!rest.length) return main;
-  const from = cursor % rest.length, n = Math.min(EXTRA, rest.length);
+  const from = cursor % rest.length, n = Math.min(extra, rest.length);
   return main.concat(Array.from({ length: n }, (_, i) => rest[(from + i) % rest.length]));
 }
 
 export async function update(env, now = Date.now()) {
   if (!env.STALZONE_CLIENT_ID || !env.STALZONE_CLIENT_SECRET) return "Нет ключей STALZONE_CLIENT_ID и STALZONE_CLIENT_SECRET";
   let watch = env.WATCH; // программа для ПК передаёт список сама
+  const pc = !!watch, part = pc ? 0 : +(env.PART || 0), KEY = part ? "live" + part : "live", head = pc ? MAIN : part ? 0 : HEAD, extra = pc ? EXTRA : part ? TURN : 0;
   if (!watch) {
     const r = await fetch(env.WATCH_URL, { signal: AbortSignal.timeout(10000) });
     if (!r.ok) return "Список вещей не загрузился: HTTP " + r.status;
     watch = (await r.json()).items;
   }
+  watch = pc ? watch.slice(0, PC_LIST) : share(watch, part);
   const saved = await env.DB.batch([env.DB.prepare(TABLE), env.DB.prepare(READ).bind(KEY)]);
   const prev = JSON.parse(saved[1].results[0]?.v || '{"items":{}}'), items = {}, ids = new Set(watch.map(w => w[0]));
   // Запуски Cloudflare могут идти внахлёст, поэтому очередь остальных вещей считаем от номера минуты, а не от прошлой записи.
-  const turn = env.WATCH ? prev.cursor || 0 : Math.floor(now / 6e4) * EXTRA, list = pick(watch, turn, prev.start || 0), main = Math.min(MAIN, watch.length);
+  const turn = pc ? prev.cursor || 0 : Math.floor(now / 6e4) * extra, list = pick(watch, turn, prev.start || 0, head, extra), half = pc ? Math.min(MAIN, watch.length) : list.length >> 1;
   // Перед записью перечитываем базу: по каждой вещи остаётся самая свежая проверка.
   async function save(cursor) {
     const last = JSON.parse((await env.DB.batch([env.DB.prepare(TABLE), env.DB.prepare(READ).bind(KEY)]))[1].results[0]?.v || '{"items":{}}'), out = {};
     for (const id of ids) { const a = items[id], b = last.items[id], x = a && b ? (a.t >= b.t ? a : b) : a || b; if (x) out[id] = x; }
     const t = Math.max(...Object.values(out).map(x => x.t));
-    await env.DB.prepare("INSERT INTO live (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v").bind(KEY, JSON.stringify({ updated: new Date(t).toISOString(), region: env.REGION, cursor, start, items: out })).run();
+    await env.DB.prepare("INSERT INTO live (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v").bind(KEY, JSON.stringify({ updated: new Date(t).toISOString(), part, region: env.REGION, cursor, start, items: out })).run();
   }
   const headers = { "Client-Id": env.STALZONE_CLIENT_ID, "Client-Secret": env.STALZONE_CLIENT_SECRET };
   let i = 0, stop = "", chars = 0, ok = 0, start = 0;
@@ -56,18 +70,18 @@ export async function update(env, now = Date.now()) {
         if ([401, 403, 429].includes(q.status)) { stop = "API ответил HTTP " + q.status; await q.body?.cancel(); break; }
         if (!q.ok) { await q.body?.cancel(); continue; }
         const t = await q.text();
-        if ((chars += t.length) > (env.MAX_CHARS || MAX_CHARS)) { if (!stop) start = ok < MAIN ? ((prev.start || 0) + ok) % MAIN : 0; stop = "Слишком большой ответ, остальное в следующий раз"; break; }
+        if ((chars += t.length) > (env.MAX_CHARS || MAX_CHARS)) { if (!stop) start = ok < head ? ((prev.start || 0) + ok) % head : 0; stop = "Слишком большой ответ, остальное в следующий раз"; break; }
         const j = JSON.parse(t);
         // f: 1, если пришли все лоты. Тогда вариант без цены значит, что его сейчас не продают.
         items[id] = { t: Date.now(), b: cheapest(j.lots, art), f: (j.total ?? Infinity) <= (j.lots?.length || 0) ? 1 : 0 };
-        // Главные вещи записываем сразу, не ждём остальных.
-        if (++ok === main && list.length > main) await save(prev.cursor || 0);
+        // Первую половину записываем сразу, не ждём остальных.
+        if (++ok === half && list.length > half) await save(prev.cursor || 0);
       } catch { /* этот предмет останется с прошлыми лотами */ }
     }
   }));
   if (!ok) return stop || "API не отвечает";
   // Очередь остальных вещей сдвигаем ровно на столько, сколько успели проверить.
-  const cursor = ((prev.cursor || 0) + Math.max(0, ok - MAIN)) % Math.max(1, watch.length - MAIN);
+  const cursor = ((prev.cursor || 0) + Math.max(0, ok - head)) % Math.max(1, watch.length - head);
   await save(cursor);
   return `Обновлено вещей: ${ok}${stop ? ". " + stop : ""}`;
 }
@@ -75,7 +89,7 @@ export async function update(env, now = Date.now()) {
 // Каждые 30 минут запускает полный сбор цен на GitHub: его собственное расписание опаздывает на часы.
 // Нужен секрет GH_TOKEN, ключ GitHub только для этого репозитория с правом Actions. Без него шаг пропускается.
 export async function startRobot(env, at) {
-  if (!env.GH_TOKEN || !env.GH_REPO || at.getUTCMinutes() % 30 !== 5) return false;
+  if (+env.PART || !env.GH_TOKEN || !env.GH_REPO || at.getUTCMinutes() % 30 !== 5) return false;
   try {
     const r = await fetch(`https://api.github.com/repos/${env.GH_REPO}/actions/workflows/update.yml/dispatches`, { method: "POST", body: '{"ref":"main"}', signal: AbortSignal.timeout(15000), headers: { Authorization: "Bearer " + env.GH_TOKEN, Accept: "application/vnd.github+json", "User-Agent": "stalzone-live", "X-GitHub-Api-Version": "2022-11-28" } });
     await r.body?.cancel(); console.log("Полный сбор цен: " + (r.ok ? "запущен" : "GitHub ответил HTTP " + r.status)); return r.ok;
@@ -87,8 +101,15 @@ export default {
   async fetch(req, env) {
     const h = { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=20" };
     if (req.method !== "GET" && req.method !== "HEAD") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
-    if (new URL(req.url).pathname !== "/") return new Response("{}", { status: 404, headers: h });
-    const v = await env.DB.prepare(READ).bind(KEY).first("v").catch(() => null); // до первого запуска таблицы ещё нет
+    const url = new URL(req.url);
+    // /all отдаёт части всех воркеров. В t перечислены времена частей, которые у страницы уже есть, их не повторяем.
+    // Строки из базы склеиваем как есть: разбирать JSON дорого для бесплатного лимита процессора.
+    if (url.pathname === "/all") {
+      const have = new Set((url.searchParams.get("t") || "").split(",")), rows = await env.DB.prepare("SELECT v FROM live WHERE k LIKE 'live%' ORDER BY k").all().then(r => r.results, () => []);
+      return new Response(`{"parts":[${rows.map(r => r.v).filter(v => !have.has(v.slice(12, 36))).join()}]}`, { headers: { ...h, "Cache-Control": "public, max-age=5" } });
+    }
+    if (url.pathname !== "/" || +env.PART) return new Response("{}", { status: 404, headers: h });
+    const v = await env.DB.prepare(READ).bind("live").first("v").catch(() => null); // до первого запуска таблицы ещё нет
     return new Response(v || '{"items":{}}', { headers: h });
   },
 };

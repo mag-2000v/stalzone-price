@@ -7,6 +7,7 @@
   "triggers": { "crons": ["* * * * *"] },
   "d1_databases": [{ "binding": "DB", "database_name": "stalzone-live" }],
   "vars": {
+    "PART": "0",
     "REGION": "EU",
     "GH_REPO": "mag-2000v/stalzone-price",
     "API_URL": "https://eapi.stalzone.com",

@@ -66,6 +66,9 @@ function watchList(D,hasQ,max=70){
   const half=(a,b)=>{for(let i=0;i<Math.max(a.length,b.length);i++){if(a[i])add([a[i]]);if(b[i])add([b[i]])}};
   half(all.now,all.run);for(const x of WL.slice(1)){const t=topList(D,{w:x[0],hasQ});half(t.now,t.run)}
   const more=topList(D,{hasQ,min:-10,nowN:60,runN:60});half(more.now,more.run);
+  // Остаток места занимают вещи с самым большим оборотом: сколько продаётся в день, умножить на цену.
+  const turn=d=>d.w?Object.values(d.w).reduce((s,v)=>s+(v.p||0)*(v.n||0),0)/(d.s||14):(d.p||0)*(d.v||0);
+  if(ids.size<max)add(D.filter(d=>!d.src&&!d.none&&(d.w?Object.values(d.w).reduce((s,v)=>s+(v.n||0),0)/(d.s||14):d.v||0)>=1).sort((a,b)=>turn(b)-turn(a)).map(d=>({d})));
   return[...ids].slice(0,max);
 }
 globalThis.RANK={prep,topList,watchList};

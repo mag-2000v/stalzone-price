@@ -82,8 +82,8 @@ const perTxt=x=>x>=1?"≈"+nf(Math.round(x))+" в день":"≈"+nf(Math.max(1,
 // d.s: за сколько дней робот видит продажи. У ходовых вещей это меньше двух недель.
 const span=s=>!s||s>=13?"за 2 недели":s>=1.5?"за "+pl(Math.round(s),"день","дня","дней"):"за "+pl(Math.max(1,Math.round(s*24)),"час","часа","часов");
 const mins=t=>{const m=Math.max(0,Math.round((now()-t)/6e4));return m?m+" мин. назад":"только что"};
-const age=()=>{if(liveOn())return`<p class="m"><span class="u">Лоты обновляются сами.</span> Главные вещи ${deskKey?"каждые 30 секунд":"каждую минуту"}, остальные по очереди.</p>`;const h=(now()-Date.parse(info.updated))/36e5;return h>1?`<p class="warn">Лоты собраны ${h<48?pl(Math.round(h),"час","часа","часов"):pl(Math.round(h/24),"день","дня","дней")} назад. Самые выгодные могли уже купить.</p>`:""};
-const ageAll=()=>liveOn()?`<p class="m">Вещи из «Топа» проверяются каждую минуту или чуть реже, остальные при полном сборе цен. У свежих лотов написано, когда их проверили.</p>`:age();
+const age=()=>{if(liveOn())return`<p class="m"><span class="u">Лоты обновляются сами.</span> Главные вещи каждую минуту, ещё ${pl(Math.max(0,Object.keys(live.items).length-26),"ходовая","ходовые","ходовых")} примерно раз в 2 минуты.</p>`;const h=(now()-Date.parse(info.updated))/36e5;return h>1?`<p class="warn">Лоты собраны ${h<48?pl(Math.round(h),"час","часа","часов"):pl(Math.round(h/24),"день","дня","дней")} назад. Самые выгодные могли уже купить.</p>`:""};
+const ageAll=()=>liveOn()?`<p class="m">Лоты ходовых вещей проверяются раз в 1–2 минуты, остальных при полном сборе цен. У свежих лотов написано, когда их проверили.</p>`:age();
 const V={
 price:{
   shell(){const s=st.price;return`<div class="head"><h1>За сколько продавать</h1><p>Нажми на предмет: увидишь цену, прибыль и до какой суммы его выгодно брать.</p></div>
@@ -318,7 +318,7 @@ function tick(){
 }
 setInterval(()=>document.hidden||tick(),1e3);
 function head(){
-  const t=x=>new Date(x).toLocaleString("ru-RU",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"});tick();$("ta").title="Полный сбор цен: "+t(info.updated);if(live)$("tl").title="Лоты из «Топа»: "+t(live.t);
+  const t=x=>new Date(x).toLocaleString("ru-RU",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"});tick();$("ta").title="Полный сбор цен: "+t(info.updated);if(live)$("tl").title="Последняя проверка лотов: "+t(live.t);
   $("src").innerHTML=info.source==="api"?`Цены берутся из <a href="https://eapi.stalzone.com">официального API STALZONE</a>. Последний полный сбор: ${t(info.updated)}. Новые цены появляются на странице сами, перезапускать ничего не надо.`:'Это стартовые цены с <a href="https://craftzone.drouz.com/auction">CraftZone</a> и <a href="https://stalzone.krum3l.dev">Stalzone Toolkit</a>, протоартефакт с <a href="https://sccore.ru/auction">SC CORE</a>, модули и ядра с <a href="https://noomachine.com/auction">Noomachine</a> и <a href="https://waypointlab.ru">WaypointLab</a>. Автообновление ещё не включено.'}
 // Живые лоты «Топа» с Cloudflare. Адрес в <meta name="live">, пустой адрес выключает эту часть.
 const LIVE=document.querySelector('meta[name="live"]').content.trim();let live=null,liveAt=0;
@@ -330,11 +330,14 @@ function applyLive(){
     if(d.w){for(const k in d.w)set(d.w[k],x.b[k])}else set(d,x.b[""])}
 }
 async function getLive(){
-  if(!LIVE||deskKey||!info.updated||(!DK&&document.hidden)||Date.now()-liveAt<28e3)return;liveAt=Date.now();
-  try{const r=await fetch(LIVE);if(!r.ok)return;const j=await r.json();if(j.updated)gotLive(j)}catch{}
+  if(!LIVE||!info.updated||(!DK&&document.hidden)||Date.now()-liveAt<28e3)return;liveAt=Date.now();
+  try{const r=await fetch(LIVE+"all?t="+Object.values(have).join());if(!r.ok)return;const j=await r.json();if(j.parts?.length){for(const p of j.parts)have[p.part||0]=p.updated;gotLive(...j.parts)}}catch{}
 }
-function gotLive(j){
-  const t=Date.parse(j.updated),fresh=live&&t>live.t;if(live&&!fresh)return;live={t,items:j.items};applyLive();repaint(1);head();if(fresh)flash($("tl"));
+const have={}; // время каждой части лотов, которая у страницы уже есть
+function gotLive(...L){
+  const fresh=!!live;live??={t:0,items:{}};
+  for(const j of L){live.t=Math.max(live.t,Date.parse(j.updated));for(const k in j.items)if(!(live.items[k]?.t>=j.items[k].t))live.items[k]=j.items[k]}
+  applyLive();repaint(1);head();if(fresh)flash($("tl"));
   DK?.deals(topList(D,{hasQ,live:true,min:1,nowN:60}).now.map(x=>({id:x.d.id,k:x.k,name:x.d.ru+(x.k?", "+vname(x.k,x.d).toLowerCase():""),b:x.v.b,p:x.v.p,g:x.g,r:x.r})));
 }
 // Порядок: сразу показываем цены с прошлого входа, затем грузим новый лёгкий файл, после него историю для графиков.
