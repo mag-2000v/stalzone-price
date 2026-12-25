@@ -12,8 +12,8 @@ const low=t=>t.toLowerCase().replace(/ё/g,"е").replace(/[«»]/g,"");
 const mem={get(k,d){try{return JSON.parse(localStorage.getItem("sz-"+k))??d}catch{return d}},set(k,v){try{localStorage.setItem("sz-"+k,JSON.stringify(v));return true}catch{return false}}};
 const cls=n=>n>0?"u":n<0?"d":"";
 
-// ---------- вход по паролю ----------
-// Когда пароль включён, файлы с ценами зашифрованы (scripts/lock.mjs). Ключ получается из пароля прямо на устройстве, сам пароль никуда не уходит.
+// ---------- вход по нику и паролю ----------
+// Когда вход включён, файлы с ценами зашифрованы (scripts/lock.mjs). Ключ получается из ника и пароля прямо на устройстве, сами они никуда не уходят.
 const LOCK=document.querySelector('meta[name="lock"]')?.content==="1",root=document.documentElement;
 let key=mem.get("key",null),locked=LOCK,gating=null;
 const enc=t=>new TextEncoder().encode(t),bytes=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0)),sealed=t=>t.startsWith('{"lock"');
@@ -21,29 +21,30 @@ const shut=m=>Object.assign(new Error(m),{shut:true});
 async function unbox(k,t){const b=bytes(t);return crypto.subtle.decrypt({name:"AES-GCM",iv:b.subarray(0,12)},await crypto.subtle.importKey("raw",k,"AES-GCM",false,["decrypt"]),b.subarray(12))}
 async function unlock(t,k=key){
   if(!sealed(t))return t;locked=true;if(!k)throw shut("");const j=JSON.parse(t);let f;
-  try{f=await unbox(bytes(k.k),j.k)}catch{throw shut("Пароль сменился. Введи новый.")}
+  try{f=await unbox(bytes(k.k),j.k)}catch{throw shut("Ник или пароль сменился. Введи новые.")}
   return new Response(new Blob([await unbox(f,j.d)]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
 }
-async function derive(p){
-  const raw=await crypto.subtle.importKey("raw",enc(p.trim().normalize("NFKC")),"PBKDF2",false,["deriveBits"]);
-  const k=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:enc("stalzone-price mag-2000v"),iterations:6e5},raw,256))));
+async function derive(n,p){
+  const tidy=x=>x.trim().normalize("NFKC"),salt="stalzone-price mag-2000v"+(n?" "+tidy(n).toLowerCase():"");
+  const raw=await crypto.subtle.importKey("raw",enc(tidy(p)),"PBKDF2",false,["deriveBits"]);
+  const k=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:enc(salt),iterations:6e5},raw,256))));
   return{k,t:[...new Uint8Array(await crypto.subtle.digest("SHA-256",enc("live "+k)))].map(x=>x.toString(16).padStart(2,"0")).join("")}; // t: пропуск к живым лотам
 }
-// Экран входа. Ждёт верный пароль и запоминает на устройстве ключ, поэтому второй раз спрашивать не надо.
+// Экран входа. Ждёт верные ник и пароль и запоминает на устройстве ключ, поэтому второй раз спрашивать не надо.
 function gate(msg=""){
   return gating??=new Promise(done=>{
     root.classList.add("locked");dlg.open&&dlg.close();const g=document.createElement("form");g.id="gate";g.className="w";
-    g.innerHTML=`<h1>Вход</h1><p class="m">Введи пароль один раз, дальше это устройство его помнит. Нет пароля? Спроси у того, кто дал тебе ссылку.</p><input type="text" name="username" autocomplete="username" value="Прайс STALZONE" hidden><label>Пароль<input id="pw" type="password" name="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-describedby="pe"></label><label class="ck"><input type="checkbox" id="ps">Показать пароль</label><p id="pe" class="d" role="alert"></p><button class="go">Войти</button>`;
-    main.before(g);const pw=$("pw"),er=$("pe"),bt=g.querySelector("button");er.textContent=msg;pw.focus();
+    g.innerHTML=`<h1>Вход</h1><p class="m">Введи ник и пароль один раз, дальше это устройство их помнит. Не знаешь их? Спроси у того, кто дал тебе ссылку.</p><label>Ник<input id="nk" type="text" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-describedby="pe"></label><label>Пароль<input id="pw" type="password" name="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-describedby="pe"></label><label class="ck"><input type="checkbox" id="ps">Показать пароль</label><p id="pe" class="d" role="alert"></p><button class="go">Войти</button>`;
+    main.before(g);const nk=$("nk"),pw=$("pw"),er=$("pe"),bt=g.querySelector("button");er.textContent=msg;nk.focus();
     $("ps").onchange=e=>{pw.type=e.target.checked?"text":"password"};
     g.onsubmit=async e=>{
-      e.preventDefault();if(bt.disabled)return;if(!pw.value.trim()){er.textContent="Введи пароль.";return pw.focus()}
+      e.preventDefault();if(bt.disabled)return;if(!nk.value.trim()){er.textContent="Введи ник.";return nk.focus()}if(!pw.value.trim()){er.textContent="Введи пароль.";return pw.focus()}
       bt.disabled=true;bt.textContent="Проверяю…";er.textContent="";
       try{
         if(!window.crypto?.subtle||!window.DecompressionStream)throw new Error("old");
-        const[k,t]=await Promise.all([derive(pw.value),fetch(BOOT).then(r=>r.ok?r.text():Promise.reject(new TypeError("HTTP "+r.status)))]);
+        const t=await fetch(BOOT).then(r=>r.ok?r.text():Promise.reject(new TypeError("HTTP "+r.status))),k=await derive(sealed(t)&&JSON.parse(t).nick?nk.value:"",pw.value);
         await unlock(t,k);key=k;mem.set("key",k);g.remove();root.classList.remove("locked");gating=null;scrollTo(0,0);done();
-      }catch(x){er.textContent=x.shut?"Пароль не подошёл. Проверь язык клавиатуры, большие и маленькие буквы.":x.message==="old"?"Этот браузер слишком старый. Обнови его и попробуй снова.":"Нет связи. Проверь интернет и попробуй ещё раз.";bt.disabled=false;bt.textContent="Войти";pw.select();pw.focus()}
+      }catch(x){er.textContent=x.shut?"Ник или пароль не подошёл. Проверь язык клавиатуры, а в пароле ещё большие и маленькие буквы.":x.message==="old"?"Этот браузер слишком старый. Обнови его и попробуй снова.":"Нет связи. Проверь интернет и попробуй ещё раз.";bt.disabled=false;bt.textContent="Войти";pw.select();pw.focus()}
     };
   });
 }

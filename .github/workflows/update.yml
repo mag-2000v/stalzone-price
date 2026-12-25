@@ -40,6 +40,7 @@ jobs:
           REGION: EU
           QUICK: ${{ (github.event_name == 'push' || inputs.quick) && '1' || '' }}
           LIVE_URL: https://stalzone-live.mag2000v.workers.dev/all
+          SITE_NICK: ${{ secrets.SITE_NICK }}
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
           PREV_URL: ${{ steps.pages.outputs.base_url }}/prices.json
       - name: Обновить список предметов игры
@@ -51,6 +52,7 @@ jobs:
       - name: Закрыть цены паролем, если он задан
         run: node scripts/lock.mjs site
         env:
+          SITE_NICK: ${{ secrets.SITE_NICK }}
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
           STALZONE_CLIENT_SECRET: ${{ secrets.STALZONE_CLIENT_SECRET }}
       - name: Пометить версии файлов
