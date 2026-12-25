@@ -119,7 +119,7 @@ const perTxt=x=>x>=1?"≈"+nf(Math.round(x))+" в день":"≈"+nf(Math.max(1,
 // d.s: за сколько дней робот видит продажи. У ходовых вещей это меньше двух недель.
 const span=s=>!s||s>=13?"за 2 недели":s>=1.5?"за "+pl(Math.round(s),"день","дня","дней"):"за "+pl(Math.max(1,Math.round(s*24)),"час","часа","часов");
 const mins=t=>{const m=Math.max(0,Math.round((now()-t)/6e4));return m?m+" мин. назад":"только что"};
-const age=()=>{if(liveOn())return`<p class="m"><span class="u">Лоты обновляются сами.</span> Главные вещи каждую минуту, ещё ${pl(Math.max(0,Object.keys(live.items).length-26),"ходовая","ходовые","ходовых")} примерно раз в 2 минуты.</p>`;const h=(now()-Date.parse(info.updated))/36e5;return h>1?`<p class="warn">Лоты собраны ${h<48?pl(Math.round(h),"час","часа","часов"):pl(Math.round(h/24),"день","дня","дней")} назад. Самые выгодные могли уже купить.</p>`:""};
+const age=()=>{if(liveOn())return`<p class="m"><span class="u">Лоты обновляются сами.</span> Самые ходовые ${pl(Math.min(202,Object.keys(live.items).length),"вещь","вещи","вещей")} раз в 1–2 минуты, следующие ${nf(Math.max(0,Object.keys(live.items).length-202))} раз в 10–15 минут. Чаще не даёт лимит игры.</p>`;const h=(now()-Date.parse(info.updated))/36e5;return h>1?`<p class="warn">Лоты собраны ${h<48?pl(Math.round(h),"час","часа","часов"):pl(Math.round(h/24),"день","дня","дней")} назад. Самые выгодные могли уже купить.</p>`:""};
 const ageAll=()=>liveOn()?`<p class="m">Лоты ходовых вещей проверяются раз в 1–2 минуты, остальных при полном сборе цен. У свежих лотов написано, когда их проверили.</p>`:age();
 const V={
 price:{
@@ -363,7 +363,7 @@ const LIVE=document.querySelector('meta[name="live"]').content.trim();let live=n
 const liveOn=()=>!!live&&now()-live.t<LIVE_MS;
 function applyLive(){
   if(!live)return;
-  for(const id in live.items){const d=BY.get(id),x=live.items[id];if(!d||x.t<=Date.parse(info.updated)-LIVE_MS)continue;d.bt=x.t;
+  for(const id in live.items){const d=BY.get(id),x=live.items[id];if(!d||x.t<=Date.parse(info.updated)-LIVE_MS*2)continue;d.bt=x.t;
     const set=(v,b)=>{if(b)v.b=b;else if(x.f)v.b=0;else return;if(v.lot&&v.b)v.p=v.b};
     if(d.w){for(const k in d.w)set(d.w[k],x.b[k])}else set(d,x.b[""])}
 }

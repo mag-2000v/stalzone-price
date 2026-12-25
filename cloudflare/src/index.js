@@ -1,11 +1,11 @@
 // Обновляет самые дешёвые лоты примерно 400 самых ходовых вещей. Работают пять одинаковых воркеров, у каждого своя часть списка (PART):
-// 0 проверяет HEAD главных вещей каждую минуту, остальные четыре делят между собой весь остаток и проходят его примерно за 2 минуты.
-// Всё рассчитано на бесплатный тариф Cloudflare: 5 расписаний на аккаунт, до 50 запросов наружу за запуск,
-// две записи в базу D1 за запуск, то есть 14 400 в день (лимит 100 000). В KV столько записей бесплатно нельзя.
-// Все вместе берут до 200 запросов в минуту из 400, которые сервер игры разрешает на один ключ. Остальное нужно полному сбору на GitHub.
-const PARTS = 5, HEAD = 26, TURN = 43, PARALLEL = 6, MAX_CHARS = 450_000;
-// Вещи, которые не проверялись дольше LATE, идут первыми, но не больше LATE_MAX за раз. Иначе тяжёлые вещи, на которых сервер отвечает медленно, застревают.
-const LATE = 3.5 * 6e4, LATE_MAX = 16;
+// 0 проверяет HEAD главных вещей каждую минуту, остальные четыре делят между собой весь остаток.
+// Первые FAST вещей в каждой части проходят круг примерно за 2 минуты, остальные за 10–15: чаще не даёт лимит игры.
+// Лимит: 400 единиц в минуту на ключ, но каждый запрос стоит 2 (замер 25.12.2026), то есть всего 200 запросов.
+// Воркеры берут до 146 (26 + 4 по 30), остальное нужно полному сбору на GitHub.
+// Cloudflare не запускает воркер снова, пока прошлый запуск не закончился, поэтому каждый запуск обязан уложиться в минуту:
+// после LAST_START новых запросов нет, к HARD_END обрываем начатые. Больше шести запросов сразу бесплатный тариф не даёт.
+const PARTS = 5, HEAD = 26, TURN = 30, FAST = 44, PARALLEL = 6, MAX_CHARS = 450_000, LAST_START = 46e3, HARD_END = 57e3;
 // Лимит кончился: ждём его сброса и продолжаем, а не бросаем остаток списка. MAX_SENT держит нас в 50 запросах за запуск.
 const MAX_SENT = 47, sleep = ms => new Promise(r => setTimeout(r, ms));
 const untilReset = v => { v = Number(v); const ms = !(v > 0) ? 15e3 : v > 1e12 ? v - Date.now() : v > 1e9 ? v * 1000 - Date.now() : v * 1000; return Math.min(Math.max(ms, 1000), 45e3); };
@@ -45,15 +45,17 @@ export function pick(watch, cursor, start = 0, head = MAIN, extra = EXTRA) {
   return main.concat(Array.from({ length: n }, (_, i) => rest[(from + i) % rest.length]));
 }
 
-export function urgent(list, watch, items, now) {
-  const age = w => now - (items[w[0]]?.t || 0), late = watch.filter(w => age(w) > LATE).sort((a, b) => age(b) - age(a)).slice(0, LATE_MAX), ids = new Set(late.map(w => w[0]));
-  return late.concat(list.filter(w => !ids.has(w[0]))).slice(0, list.length);
+// Что проверить сейчас: вещи, которые дольше всех ждут относительно своего срока. y: время последней неудачной попытки.
+export function due(watch, items, now, n, part) {
+  const wait = (w, i) => { const x = items[w[0]]; return (now - Math.max(x?.t || 0, x?.y || 0)) / (!part ? 6e4 : i < FAST ? 11e4 : 72e4); };
+  return watch.map((w, i) => [w, wait(w, i)]).sort((a, b) => b[1] - a[1]).slice(0, n).map(x => x[0]);
 }
 
 export async function update(env, now = Date.now()) {
   if (!env.STALZONE_CLIENT_ID || !env.STALZONE_CLIENT_SECRET) return "Нет ключей STALZONE_CLIENT_ID и STALZONE_CLIENT_SECRET";
+  const began = Date.now();
   let watch = env.WATCH, lock = ""; // программа для ПК передаёт список сама
-  const pc = !!watch, part = pc ? 0 : +(env.PART || 0), KEY = part ? "live" + part : "live", head = pc ? MAIN : part ? 0 : HEAD, extra = pc ? EXTRA : part ? TURN : 0;
+  const pc = !!watch, part = pc ? 0 : +(env.PART || 0), KEY = part ? "live" + part : "live", head = pc ? MAIN : part ? 0 : HEAD;
   if (!watch) {
     const r = await fetch(env.WATCH_URL, { signal: AbortSignal.timeout(10000) });
     if (!r.ok) return "Список вещей не загрузился: HTTP " + r.status;
@@ -64,25 +66,24 @@ export async function update(env, now = Date.now()) {
   // lock: хеш пропуска. Он появляется в watch.json, когда на сайте включён пароль, и пропадает, когда пароль убрали.
   if (main && (saved[3].results[0]?.v || "") !== lock) await env.DB.prepare(WRITE).bind("lock", lock).run();
   const prev = JSON.parse(saved[1].results[0]?.v || '{"items":{}}'), items = {}, ids = new Set(watch.map(w => w[0]));
-  // Запуски Cloudflare могут идти внахлёст, поэтому очередь остальных вещей считаем от номера минуты, а не от прошлой записи.
-  const turn = pc ? prev.cursor || 0 : Math.floor(now / 6e4) * extra, queue = pick(watch, turn, prev.start || 0, head, extra), list = pc ? queue : urgent(queue, watch, prev.items, now), half = pc ? Math.min(MAIN, watch.length) : list.length >> 1;
+  const failed = {}, list = pc ? pick(watch, prev.cursor || 0, prev.start || 0) : due(watch, prev.items, now, part ? TURN : HEAD, part), half = pc ? Math.min(MAIN, watch.length) : list.length >> 1;
   // Перед записью перечитываем базу: по каждой вещи остаётся самая свежая проверка.
   async function save(cursor) {
     const last = JSON.parse((await env.DB.batch([env.DB.prepare(TABLE), env.DB.prepare(READ).bind(KEY)]))[1].results[0]?.v || '{"items":{}}'), out = {};
-    for (const id of ids) { const a = items[id], b = last.items[id], x = a && b ? (a.t >= b.t ? a : b) : a || b; if (x) out[id] = x; }
+    for (const id of ids) { const a = items[id], b = last.items[id], x = a && b ? (a.t >= b.t ? a : b) : a || b; if (x) out[id] = failed[id] > x.t ? { ...x, y: failed[id] } : x; }
     const t = Math.max(...Object.values(out).map(x => x.t));
     await env.DB.prepare(WRITE).bind(KEY, JSON.stringify({ updated: new Date(t).toISOString(), part, region: env.REGION, cursor, start, items: out })).run();
   }
   const headers = { "Client-Id": env.STALZONE_CLIENT_ID, "Client-Secret": env.STALZONE_CLIENT_SECRET };
   let i = 0, stop = "", chars = 0, ok = 0, start = 0, sent = 0, until = 0, limited = 0, slow = 0, left = [];
-  const began = Date.now();
   await Promise.all(Array.from({ length: env.PARALLEL || PARALLEL }, async () => {
     while (i < list.length && !stop) {
+      if (!pc && Math.max(until, Date.now()) - began > LAST_START) { stop = until > Date.now() ? "Лимит кончился" : "Минута кончилась"; break; }
       if (Date.now() < until) await sleep(until - Date.now());
       if (stop || i >= list.length) break;
       const [id, art] = list[i++]; sent++;
       try {
-        const q = await fetch(`${env.API_URL}/${env.REGION}/auction/${id}/lots?additional=true&limit=${art ? 100 : 40}&offset=0&order=asc&sort=buyout_price`, { headers, signal: AbortSignal.timeout(25000) });
+        const q = await fetch(`${env.API_URL}/${env.REGION}/auction/${id}/lots?additional=true&limit=${art ? 100 : 40}&offset=0&order=asc&sort=buyout_price`, { headers, signal: AbortSignal.timeout(pc ? 15000 : Math.max(1000, Math.min(25000, began + HARD_END - Date.now()))) });
         const l = q.headers.get("x-ratelimit-remaining"); if (l !== null) left.push(+l);
         if (q.status === 429 && !pc && ++limited <= PARALLEL * 2) {
           until = Math.max(until, Date.now() + untilReset(q.headers.get("x-ratelimit-reset")) + 500 + Math.random() * 2500);
@@ -98,7 +99,7 @@ export async function update(env, now = Date.now()) {
         items[id] = { t: Date.now(), b: cheapest(j.lots, art), f: (j.total ?? Infinity) <= (j.lots?.length || 0) ? 1 : 0 };
         // Первую половину записываем сразу, не ждём остальных.
         if (++ok === half && list.length > half) await save(prev.cursor || 0);
-      } catch { slow++; /* этот предмет останется с прошлыми лотами */ }
+      } catch { slow++; failed[id] = Date.now(); /* этот предмет останется с прошлыми лотами */ }
     }
   }));
   // Короткий журнал последних запусков для /status: только время и счётчики, цен в нём нет.
@@ -116,11 +117,16 @@ export async function update(env, now = Date.now()) {
 // Каждые 30 минут запускает полный сбор цен на GitHub: его собственное расписание опаздывает на часы.
 // Нужен секрет GH_TOKEN, ключ GitHub только для этого репозитория с правом Actions. Без него шаг пропускается.
 export async function startRobot(env, at) {
-  if (+env.PART || !env.GH_TOKEN || !env.GH_REPO || at.getUTCMinutes() % 30 !== 5) return false;
+  // Начинаем в :05 и :35. Если ровно в эту минуту запуска не было, хватит любой из следующих десяти; номер получаса помним в базе.
+  const m = at.getUTCMinutes() % 30, slot = String(Math.floor((at - 5 * 6e4) / 18e5));
+  if (+env.PART || !env.GH_TOKEN || !env.GH_REPO || m < 5 || m > 14) return false;
   try {
+    if (await env.DB.prepare(READ).bind("robot").first("v") === slot) return false;
     const r = await fetch(`https://api.github.com/repos/${env.GH_REPO}/actions/workflows/update.yml/dispatches`, { method: "POST", body: '{"ref":"main"}', signal: AbortSignal.timeout(15000), headers: { Authorization: "Bearer " + env.GH_TOKEN, Accept: "application/vnd.github+json", "User-Agent": "stalzone-live", "X-GitHub-Api-Version": "2022-11-28" } });
-    await r.body?.cancel(); console.log("Полный сбор цен: " + (r.ok ? "запущен" : "GitHub ответил HTTP " + r.status)); return r.ok;
-  } catch (e) { console.log("Полный сбор цен: GitHub не ответил, " + e.name); return false; }
+    await r.body?.cancel(); console.log("Полный сбор цен: " + (r.ok ? "запущен" : "GitHub ответил HTTP " + r.status));
+    if (r.ok) await env.DB.prepare(WRITE).bind("robot", slot).run();
+    return r.ok;
+  } catch (e) { console.log("Полный сбор цен: не запустился, " + e.name); return false; }
 }
 
 // Если на сайте включён пароль, лоты отдаём только тому, кто прислал пропуск. Он приходит в теле POST, а не в адресе.

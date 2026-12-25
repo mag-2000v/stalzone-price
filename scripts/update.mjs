@@ -18,12 +18,13 @@ const DAY = 864e5, NOW = Date.now(), PAGE = 200, MAX_PAGES = 3, WORKERS = +(proc
 const DEADLINE = NOW + 100 * 60e3;
 // После этого времени новые предметы не начинаем: у остальных остаются прошлые цены.
 const SOFT = NOW + +(process.env.SOFT_MIN || 25) * 60e3;
-// Сервер отвечает по 4–5 секунд, поэтому спрашиваем в много потоков. Лимит API 400 запросов в минуту на ключ,
-// он общий с воркером Cloudflare, поэтому берём не больше 300.
-const GAP = +(process.env.GAP_MS || 420);
-// Как часто обновляем полную цену: от 10 продаж в день каждый запуск (раз в 30 минут), от 1 до 10 через раз, реже 1 раз в 3 часа.
+// Сервер отвечает по 5–12 секунд, поэтому спрашиваем в много потоков. Лимит API 400 единиц в минуту на ключ, но каждый запрос
+// стоит 2 (замер 25.12.2026), то есть всего 200 запросов. Из них 146 нужны воркерам Cloudflare, сбору остаётся около 45.
+const GAP = +(process.env.GAP_MS || 700);
+// Как часто обновляем полную цену: от 10 продаж в день раз в час, от 1 до 10 раз в 2 часа, реже раз в 6 часов. Цена считается по трём дням продаж,
+// поэтому за час почти не меняется, а лоты ходовых вещей всё это время проверяют воркеры.
 // Хеш делит вещи поровну между запусками, чтобы все запуски были одинаковой длины.
-const HALF = 30 * 60e3, RUN = Math.round(NOW / HALF), tier = v => v < 1 ? 6 : v < 10 ? 2 : 1;
+const HALF = 30 * 60e3, RUN = Math.round(NOW / HALF), tier = v => v < 1 ? 12 : v < 10 ? 4 : 2;
 const hash = id => [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 const isLate = i => !!i?.at && NOW - i.at > (tier(i.v) + .7) * HALF;
 const canWait = i => !!i?.at && !isLate(i) && (RUN + hash(i.id)) % tier(i.v) !== 0;
@@ -78,8 +79,8 @@ async function api(path) {
     if (reset && left !== null) minute(Math.round((Date.now() + reset) / 1000), path.includes("/lots?"), r.status === 429 ? 0 : +left);
     if (!shown) { shown = true; console.log(`Первый ответ сервера: HTTP ${r.status}, ${JSON.stringify(Object.fromEntries([...r.headers].filter(([k]) => /limit|retry|^server$|cache|^age$/i.test(k))))}`); }
     if (r.ok) {
-      // Оставляем запас воркерам Cloudflare: им нужно до 240 запросов в минуту, живые лоты важнее полного сбора.
-      if (left !== null && reset && +left < 60 + 240 * Math.min(1, reset / 60e3)) pausedUntil = Math.max(pausedUntil, Date.now() + Math.min(reset, 4000));
+      // Оставляем запас воркерам Cloudflare: им нужно до 292 единиц в минуту, живые лоты важнее полного сбора.
+      if (left !== null && reset && +left < 25 + 290 * Math.min(1, reset / 60e3)) pausedUntil = Math.max(pausedUntil, Date.now() + Math.min(reset, 4000));
       return r.json();
     }
     if (r.status === 401 || r.status === 403) { const e = new Error("API не принял ключи (HTTP " + r.status + ")"); e.fatal = true; throw e; }
@@ -127,6 +128,12 @@ function daily(rows, old) {
   }
   return h.some(Boolean) ? { h, m } : {};
 }
+// Вещь, которую в этот раз не обновляли: если наступил новый день, сдвигаем её историю, чтобы графики не съехали.
+function aged(it) {
+  const n = Math.min(HD, D0 - PREV_D0); if (n < 1) return it;
+  for (const o of it.w ? Object.values(it.w) : [it]) for (const k of ["h", "m"]) if (o[k]) o[k] = [...o[k].slice(n), ...Array(n).fill(0)];
+  return it;
+}
 // Разброс внутри дня: насколько каждая продажа отличалась от медианы соседних суток, в процентах.
 // Так рост или падение рынка за две недели не выглядит как возможность для перекупа.
 const QS = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95];
@@ -172,7 +179,7 @@ async function lotsOf(id, art) {
 async function build(o) {
   const id = o.data.split("/").pop().replace(".json", ""), folder = o.data.split("/")[2], L = o.name?.lines || {};
   const was = prevItems.get(id);
-  if (canWait(was) && PREV_D0 === D0) return { id, it: was };
+  if (canWait(was)) return { id, it: aged(was) };
   const all = await history(id, folder);
   if (!all.length) return { id };
   // По качеству делим артефакты, а ещё модули, ядра и всё остальное, где в продажах есть качество (кроме оружия и брони).
@@ -242,7 +249,7 @@ if (fatal) { console.error("::error::" + fatal.message); process.exit(1); }
 if (failed.length > total * .1 || items.length < 50) { console.error(`::error::Данные неполные: ошибок ${failed.length}, предметов ${items.length}. Старые цены остаются на сайте.`); process.exit(1); }
 if (queue.length) console.log(`::warning::Не успел проверить ${queue.length} предметов, у них остаются прошлые цены.`);
 const have = new Set(items.map(i => i.id));
-for (const d of [...failed, ...queue.map(o => o.data)]) { const old = prev.items.find(i => d.endsWith("/" + i.id + ".json")); if (old && !have.has(old.id)) items.push(old); }
+for (const d of [...failed, ...queue.map(o => o.data)]) { const old = prev.items.find(i => d.endsWith("/" + i.id + ".json")); if (old && !have.has(old.id)) items.push(aged(old)); }
 items.sort((a, b) => a.id < b.id ? -1 : 1);
 await writeFile(OUT, JSON.stringify({ updated: new Date().toISOString(), region: REGION, source: "api", hours: hours.some(Boolean) ? hours : null, items, dead: [...newDead] }));
 // Сколько дают за каждый плюс модуля. Пока продаж мало, остаётся прошлый расчёт.
