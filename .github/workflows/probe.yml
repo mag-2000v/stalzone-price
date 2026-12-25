@@ -1,0 +1,21 @@
+name: Проба сервера игры
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["scripts/probe.mjs"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/probe.mjs
+        env:
+          STALZONE_CLIENT_ID: ${{ secrets.STALZONE_CLIENT_ID }}
+          STALZONE_CLIENT_SECRET: ${{ secrets.STALZONE_CLIENT_SECRET }}
