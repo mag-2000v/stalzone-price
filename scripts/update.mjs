@@ -21,8 +21,12 @@ const SOFT = NOW + +(process.env.SOFT_MIN || 25) * 60e3;
 // Сервер отвечает по 4–5 секунд, поэтому спрашиваем в много потоков. Лимит API 400 запросов в минуту на ключ,
 // он общий с воркером Cloudflare, поэтому берём не больше 300.
 const GAP = +(process.env.GAP_MS || 420);
-// Редкие предметы (меньше продажи в день) обновляем раз в 3 часа, остальные каждый запуск.
-const RARE_MS = 3 * 36e5;
+// Как часто обновляем полную цену: от 10 продаж в день каждый запуск (раз в 30 минут), от 1 до 10 через раз, реже 1 раз в 3 часа.
+// Хеш делит вещи поровну между запусками, чтобы все запуски были одинаковой длины.
+const HALF = 30 * 60e3, RUN = Math.round(NOW / HALF), tier = v => v < 1 ? 6 : v < 10 ? 2 : 1;
+const hash = id => [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+const isLate = i => !!i?.at && NOW - i.at > (tier(i.v) + .7) * HALF;
+const canWait = i => !!i?.at && !isLate(i) && (RUN + hash(i.id)) % tier(i.v) !== 0;
 
 const CATS = { weapon: "Оружие", armor: "Броня", artefact: "Артефакты", attachment: "Обвесы и снаряжение", backpacks: "Обвесы и снаряжение", containers: "Обвесы и снаряжение", device: "Обвесы и снаряжение", weapon_modules: "Обвесы и снаряжение", misc: "Ресурсы", supply: "Еда и медицина", medicine: "Еда и медицина", bullet: "Патроны и гранаты", grenade: "Патроны и гранаты", cosmetics: "Облики", other: "Разное" };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -54,6 +58,8 @@ if (process.env.QUICK === "1" && prev.source === "api" && NOW - Date.parse(prev.
 
 let pausedUntil = 0, slot = 0, calls = 0, limited = 0, busy = 0, doneItems = 0;
 // Что отвечает сервер: сколько раз какой код или какая ошибка сети. Ключи в журнал не попадают.
+// Сколько из общего лимита взял этот сбор (история + лоты) и сколько осталось к концу каждой минуты: видно, хватает ли ключа на всех.
+const mins = new Map(), minute = (reset, lots, left) => { const m = mins.get(reset) || [0, 0, 400]; m[lots ? 1 : 0]++; m[2] = Math.min(m[2], left); mins.set(reset, m); };
 const seen = {}, note = k => { seen[k] = (seen[k] || 0) + 1; };
 const status = () => `${doneItems} предметов, запросов ${calls}, в среднем ${calls ? Math.round(busy / calls) : 0} мс, ответы ${JSON.stringify(seen)}, прошло ${Math.round((Date.now() - NOW) / 1000)} с.`;
 // Сколько ждать до сброса лимита: сервер может прислать время в мс, в секундах или число оставшихся секунд.
@@ -69,6 +75,7 @@ async function api(path) {
     catch (e) { busy += Date.now() - t0; note("сеть " + (e.cause?.code || e.name)); await sleep(1000 * 2 ** Math.min(n, 5)); continue; }
     busy += Date.now() - t0; note(r.status); { const g = lag[path.includes("/lots?") ? "lots" : "history"]; g[0]++; g[1] += Date.now() - t0; }
     const left = r.headers.get("x-ratelimit-remaining"), reset = untilReset(r.headers.get("x-ratelimit-reset"));
+    if (reset && left !== null) minute(Math.round((Date.now() + reset) / 1000), path.includes("/lots?"), r.status === 429 ? 0 : +left);
     if (!shown) { shown = true; console.log(`Первый ответ сервера: HTTP ${r.status}, ${JSON.stringify(Object.fromEntries([...r.headers].filter(([k]) => /limit|retry|^server$|cache|^age$/i.test(k))))}`); }
     if (r.ok) { if (left !== null && +left <= 30 && reset) pausedUntil = Math.max(pausedUntil, Date.now() + reset); return r.json(); }
     if (r.status === 401 || r.status === 403) { const e = new Error("API не принял ключи (HTTP " + r.status + ")"); e.fatal = true; throw e; }
@@ -161,7 +168,7 @@ async function lotsOf(id, art) {
 async function build(o) {
   const id = o.data.split("/").pop().replace(".json", ""), folder = o.data.split("/")[2], L = o.name?.lines || {};
   const was = prevItems.get(id);
-  if (was?.at && was.v < 1 && NOW - was.at < RARE_MS && PREV_D0 === D0) return { id, it: was };
+  if (canWait(was) && PREV_D0 === D0) return { id, it: was };
   const all = await history(id, folder);
   if (!all.length) return { id };
   // По качеству делим артефакты, а ещё модули, ядра и всё остальное, где в продажах есть качество (кроме оружия и брони).
@@ -207,9 +214,9 @@ let queue = listing.filter(o => !["PERSONAL_ON_GET", "PERSONAL_DROP_ON_GET"].inc
 // Предметы без продаж проверяем раз в сутки, чтобы не тратить лимит API.
 const dead = new Set(new Date(NOW).getUTCHours() < 1 ? [] : prev.dead || []);
 queue = queue.filter(o => !dead.has(o.data.split("/").pop().replace(".json", "")));
-// Сначала то, что чаще продаётся: если времени не хватит, главные цены всё равно будут свежими.
-const sales = o => prevItems.get(o.data.split("/").pop().replace(".json", ""))?.v || 0;
-queue.sort((a, b) => sales(b) - sales(a));
+// Сначала то, что давно ждёт, затем то, что чаще продаётся: если времени не хватит, главные цены всё равно будут свежими.
+const last = o => prevItems.get(o.data.split("/").pop().replace(".json", ""));
+queue.sort((a, b) => isLate(last(b)) - isLate(last(a)) || (last(b)?.v || 0) - (last(a)?.v || 0));
 const total = queue.length, items = [], failed = [], newDead = new Set(dead);
 console.log(`Регион ${REGION}, предметов к проверке: ${total}`);
 let fatal = null;
@@ -226,6 +233,7 @@ clearInterval(beat); console.log(status());
 if (LIVE) console.log(`Лоты с Cloudflare: ${liveCache.used} вещей.`);
 if (liveCache.ages.length) console.log(`Возраст лотов с Cloudflare по минутам, секунд (середина/95%/самый старый): ${liveCache.ages.map(a => a.slice(0, 3).map(Math.round).join("/")).join(", ")}. Вещей: ${liveCache.ages.at(-1)[3]}. Дольше всех ждали: ${Object.entries(liveCache.items).sort((a, b) => a[1].t - b[1].t).slice(0, 12).map(([id, x]) => id + " " + Math.round((liveCache.at - x.t) / 1000)).join(", ")}.`);
 for (const k in lag) if (lag[k][0]) console.log(`Скорость ответа, ${k === "lots" ? "лоты" : "история"}: в среднем ${Math.round(lag[k][1] / lag[k][0])} мс, запросов ${lag[k][0]}.`);
+console.log(`Лимит по минутам (история+лоты/осталось): ${[...mins].sort((a, b) => a[0] - b[0]).filter(m => m[1][0] + m[1][1] > 5).map(([, m]) => `${m[0]}+${m[1]}/${m[2]}`).join(", ")}.`);
 if (fatal) { console.error("::error::" + fatal.message); process.exit(1); }
 if (failed.length > total * .1 || items.length < 50) { console.error(`::error::Данные неполные: ошибок ${failed.length}, предметов ${items.length}. Старые цены остаются на сайте.`); process.exit(1); }
 if (queue.length) console.log(`::warning::Не успел проверить ${queue.length} предметов, у них остаются прошлые цены.`);
