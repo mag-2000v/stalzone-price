@@ -77,7 +77,11 @@ async function api(path) {
     const left = r.headers.get("x-ratelimit-remaining"), reset = untilReset(r.headers.get("x-ratelimit-reset"));
     if (reset && left !== null) minute(Math.round((Date.now() + reset) / 1000), path.includes("/lots?"), r.status === 429 ? 0 : +left);
     if (!shown) { shown = true; console.log(`Первый ответ сервера: HTTP ${r.status}, ${JSON.stringify(Object.fromEntries([...r.headers].filter(([k]) => /limit|retry|^server$|cache|^age$/i.test(k))))}`); }
-    if (r.ok) { if (left !== null && +left <= 30 && reset) pausedUntil = Math.max(pausedUntil, Date.now() + reset); return r.json(); }
+    if (r.ok) {
+      // Оставляем запас воркерам Cloudflare: им нужно до 240 запросов в минуту, живые лоты важнее полного сбора.
+      if (left !== null && reset && +left < 60 + 240 * Math.min(1, reset / 60e3)) pausedUntil = Math.max(pausedUntil, Date.now() + Math.min(reset, 4000));
+      return r.json();
+    }
     if (r.status === 401 || r.status === 403) { const e = new Error("API не принял ключи (HTTP " + r.status + ")"); e.fatal = true; throw e; }
     if (r.status !== 429 && r.status < 500) return null;
     const after = Number(r.headers.get("retry-after"));

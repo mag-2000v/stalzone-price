@@ -60,9 +60,9 @@ export async function update(env, now = Date.now()) {
     ({ items: watch, lock = "" } = await r.json());
   }
   watch = pc ? watch.slice(0, PC_LIST) : share(watch, part);
-  const main = !pc && !part, saved = await env.DB.batch([env.DB.prepare(TABLE), env.DB.prepare(READ).bind(KEY), ...(main ? [env.DB.prepare(READ).bind("lock")] : [])]);
+  const main = !pc && !part, saved = await env.DB.batch([env.DB.prepare(TABLE), env.DB.prepare(READ).bind(KEY), ...(pc ? [] : [env.DB.prepare(READ).bind("stat" + part), env.DB.prepare(READ).bind("lock")])]);
   // lock: хеш пропуска. Он появляется в watch.json, когда на сайте включён пароль, и пропадает, когда пароль убрали.
-  if (main && (saved[2].results[0]?.v || "") !== lock) await env.DB.prepare(WRITE).bind("lock", lock).run();
+  if (main && (saved[3].results[0]?.v || "") !== lock) await env.DB.prepare(WRITE).bind("lock", lock).run();
   const prev = JSON.parse(saved[1].results[0]?.v || '{"items":{}}'), items = {}, ids = new Set(watch.map(w => w[0]));
   // Запуски Cloudflare могут идти внахлёст, поэтому очередь остальных вещей считаем от номера минуты, а не от прошлой записи.
   const turn = pc ? prev.cursor || 0 : Math.floor(now / 6e4) * extra, queue = pick(watch, turn, prev.start || 0, head, extra), list = pc ? queue : urgent(queue, watch, prev.items, now), half = pc ? Math.min(MAIN, watch.length) : list.length >> 1;
@@ -74,7 +74,8 @@ export async function update(env, now = Date.now()) {
     await env.DB.prepare(WRITE).bind(KEY, JSON.stringify({ updated: new Date(t).toISOString(), part, region: env.REGION, cursor, start, items: out })).run();
   }
   const headers = { "Client-Id": env.STALZONE_CLIENT_ID, "Client-Secret": env.STALZONE_CLIENT_SECRET };
-  let i = 0, stop = "", chars = 0, ok = 0, start = 0, sent = 0, until = 0, limited = 0;
+  let i = 0, stop = "", chars = 0, ok = 0, start = 0, sent = 0, until = 0, limited = 0, slow = 0, left = [];
+  const began = Date.now();
   await Promise.all(Array.from({ length: env.PARALLEL || PARALLEL }, async () => {
     while (i < list.length && !stop) {
       if (Date.now() < until) await sleep(until - Date.now());
@@ -82,6 +83,7 @@ export async function update(env, now = Date.now()) {
       const [id, art] = list[i++]; sent++;
       try {
         const q = await fetch(`${env.API_URL}/${env.REGION}/auction/${id}/lots?additional=true&limit=${art ? 100 : 40}&offset=0&order=asc&sort=buyout_price`, { headers, signal: AbortSignal.timeout(25000) });
+        const l = q.headers.get("x-ratelimit-remaining"); if (l !== null) left.push(+l);
         if (q.status === 429 && !pc && ++limited <= PARALLEL * 2) {
           until = Math.max(until, Date.now() + untilReset(q.headers.get("x-ratelimit-reset")) + 500 + Math.random() * 2500);
           if (sent + list.length - i < MAX_SENT) list.push([id, art]);
@@ -96,9 +98,14 @@ export async function update(env, now = Date.now()) {
         items[id] = { t: Date.now(), b: cheapest(j.lots, art), f: (j.total ?? Infinity) <= (j.lots?.length || 0) ? 1 : 0 };
         // Первую половину записываем сразу, не ждём остальных.
         if (++ok === half && list.length > half) await save(prev.cursor || 0);
-      } catch { /* этот предмет останется с прошлыми лотами */ }
+      } catch { slow++; /* этот предмет останется с прошлыми лотами */ }
     }
   }));
+  // Короткий журнал последних запусков для /status: только время и счётчики, цен в нём нет.
+  if (!pc) {
+    const log = JSON.parse(saved[2].results[0]?.v || "[]").slice(-7); log.push({ at: new Date(now).toISOString().slice(11, 19), sec: Math.round((Date.now() - began) / 1000), ok, sent, limited, slow, left: [left[0] ?? null, Math.min(...left, 400)], ...(stop && { stop }) });
+    await env.DB.prepare(WRITE).bind("stat" + part, JSON.stringify(log)).run();
+  }
   if (!ok) return stop || "API не отвечает";
   // Очередь остальных вещей сдвигаем ровно на столько, сколько успели проверить.
   const cursor = ((prev.cursor || 0) + Math.max(0, ok - head)) % Math.max(1, watch.length - head);
@@ -136,6 +143,10 @@ export default {
       const have = new Set((url.searchParams.get("t") || "").split(",")), all = await env.DB.prepare("SELECT k, v FROM live WHERE k LIKE 'live%' OR k = 'lock' ORDER BY k").all().then(r => r.results, () => []), rows = all.filter(r => r.k !== "lock");
       if (!await allowed(all.find(r => r.k === "lock")?.v, req)) return no();
       return new Response(`{"parts":[${rows.map(r => r.v).filter(v => !have.has(v.slice(12, 36))).join()}]}`, { headers: { ...h, "Cache-Control": "public, max-age=5" } });
+    }
+    if (url.pathname === "/status") {
+      const rows = await env.DB.prepare("SELECT k, CASE WHEN k LIKE 'live%' THEN substr(v, 13, 24) ELSE v END AS v FROM live WHERE k LIKE 'live%' OR k LIKE 'stat%' ORDER BY k").all().then(r => r.results, () => []);
+      return new Response(JSON.stringify({ now: new Date().toISOString(), ...Object.fromEntries(rows.map(r => [r.k, r.k.startsWith("stat") ? JSON.parse(r.v) : r.v])) }), { headers: { ...h, "Cache-Control": "no-store" } });
     }
     if (url.pathname !== "/" || +env.PART) return new Response("{}", { status: 404, headers: h });
     const v = await env.DB.prepare(READ).bind("live").first("v").catch(() => null); // до первого запуска таблицы ещё нет
