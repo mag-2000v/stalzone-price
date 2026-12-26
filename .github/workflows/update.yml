@@ -45,6 +45,13 @@ jobs:
           PREV_URL: ${{ steps.pages.outputs.base_url }}/prices.json
       - name: Обновить список предметов игры
         run: node scripts/catalog.mjs
+      - name: Обновить предметы для калькулятора сборок
+        if: github.event_name != 'push' && !inputs.quick
+        continue-on-error: true
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/EXBO-Studio/stalzone-database /tmp/exdb
+          git -C /tmp/exdb sparse-checkout set --no-cone /global/items/armor/ /global/items/containers/ /global/items/artefact/ /global/items/backpacks/
+          GEAR_OUT=/tmp/gear.json GEAR_DATE=$(git -C /tmp/exdb log -1 --format=%cI) node scripts/gear.mjs /tmp/exdb/global/items && cp /tmp/gear.json site/gear.json
       - name: Выбрать вещи для проверки каждую минуту
         run: node scripts/watch.mjs
       - name: Разделить цены на быстрый файл и историю
@@ -55,6 +62,8 @@ jobs:
           SITE_NICK: ${{ secrets.SITE_NICK }}
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
           STALZONE_CLIENT_SECRET: ${{ secrets.STALZONE_CLIENT_SECRET }}
+          LIVE_URL: https://stalzone-live.mag2000v.workers.dev/all
+          PREV_URL: ${{ steps.pages.outputs.base_url }}/prices.json
       - name: Пометить версии файлов
         run: node scripts/stamp.mjs site
       - uses: actions/upload-pages-artifact@v3

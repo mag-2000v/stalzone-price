@@ -47,6 +47,12 @@ jobs:
           for n in 1 2 3 4; do
             node -e 'const o={};for(const k of ["STALZONE_CLIENT_ID","STALZONE_CLIENT_SECRET"])if(process.env[k])o[k]=process.env[k];process.stdout.write(JSON.stringify(o))' | npx wrangler secret bulk --name "stalzone-live-$n"
           done
+      - if: steps.prep.outputs.ready == '1'
+        name: Проверить лоты и вход
+        working-directory: .
+        env:
+          STALZONE_CLIENT_SECRET: ${{ secrets.STALZONE_CLIENT_SECRET }}
+        run: sleep 20 && node scripts/check.mjs
       - name: Проверить ключ, который запускает сбор цен
         env:
           T: ${{ secrets.ROBOT_TOKEN }}

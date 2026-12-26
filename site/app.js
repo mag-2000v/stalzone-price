@@ -19,11 +19,18 @@ let key=mem.get("key",null),locked=LOCK,gating=null;
 const enc=t=>new TextEncoder().encode(t),bytes=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0)),sealed=t=>t.startsWith('{"lock"');
 const shut=m=>Object.assign(new Error(m),{shut:true});
 async function unbox(k,t){const b=bytes(t);return crypto.subtle.decrypt({name:"AES-GCM",iv:b.subarray(0,12)},await crypto.subtle.importKey("raw",k,"AES-GCM",false,["decrypt"]),b.subarray(12))}
+// Запрос к серверу входа. Отказ сервера показываем на экране входа.
+async function server(path,body){const r=await fetch(LIVE+path,{method:"POST",body:JSON.stringify(body)}),j=await r.json().catch(()=>({}));if(r.ok)return j;const m=j.error||"Сервер входа не ответил.";throw r.status===401||r.status===403?Object.assign(shut(m),{status:r.status}):Object.assign(new Error(m),{say:m})}
+// key: {k,t} у общего входа или {s,n,u} у своего ника: s сессия, u ключи последних выпусков цен.
 async function unlock(t,k=key){
   if(!sealed(t))return t;locked=true;if(!k)throw shut("");const j=JSON.parse(t);let f;
-  try{f=await unbox(bytes(k.k),j.k)}catch{throw shut("Ник или пароль сменился. Введи новые.")}
+  if(k.k){if(!j.k)throw shut("Общий вход выключен. Войди под своим ником.");try{f=await unbox(bytes(k.k),j.k)}catch{throw shut("Ник или пароль сменился. Введи новые.")}}
+  else{let u=k.u?.[j.e];if(!u){u=(await server("key",{s:k.s,e:[j.e]})).k[j.e];k.u=Object.fromEntries([...Object.entries(k.u||{}),[j.e,u]].slice(-4));if(k===key)mem.set("key",key)}
+    try{f=await unbox(bytes(u),j.u)}catch{throw shut("Войди заново.")}}
   return new Response(new Blob([await unbox(f,j.d)]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
 }
+const pass=()=>!key?"":key.s?"s:"+key.s:key.t; // пропуск к живым лотам
+function lose(m){key=null;try{localStorage.removeItem("sz-key")}catch{}gate(m).then(()=>refresh())}
 async function derive(n,p){
   const tidy=x=>x.trim().normalize("NFKC"),salt="stalzone-price mag-2000v"+(n?" "+tidy(n).toLowerCase():"");
   const raw=await crypto.subtle.importKey("raw",enc(tidy(p)),"PBKDF2",false,["deriveBits"]);
@@ -34,7 +41,7 @@ async function derive(n,p){
 function gate(msg=""){
   return gating??=new Promise(done=>{
     root.classList.add("locked");dlg.open&&dlg.close();const g=document.createElement("form");g.id="gate";g.className="w";
-    g.innerHTML=`<h1>Вход</h1><p class="m">Введи ник и пароль один раз, дальше это устройство их помнит. Не знаешь их? Спроси у того, кто дал тебе ссылку.</p><label>Ник<input id="nk" type="text" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-describedby="pe"></label><label>Пароль<input id="pw" type="password" name="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-describedby="pe"></label><label class="ck"><input type="checkbox" id="ps">Показать пароль</label><p id="pe" class="d" role="alert"></p><button class="go">Войти</button>`;
+    g.innerHTML=`<h1>Вход</h1><p class="m">Введи ник и пароль один раз, дальше это устройство помнит вход. Не знаешь их? Спроси у того, кто дал тебе ссылку.</p><label>Ник<input id="nk" type="text" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-describedby="pe"></label><label>Пароль<input id="pw" type="password" name="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-describedby="pe"></label><label class="ck"><input type="checkbox" id="ps">Показать пароль</label><p id="pe" class="d" role="alert"></p><button class="go">Войти</button><p class="m">При входе под своим ником владелец сайта видит твой IP-адрес и время визита. Это нужно, чтобы закрывать доступ нарушителям.</p>`;
     main.before(g);const nk=$("nk"),pw=$("pw"),er=$("pe"),bt=g.querySelector("button");er.textContent=msg;nk.focus();
     $("ps").onchange=e=>{pw.type=e.target.checked?"text":"password"};
     g.onsubmit=async e=>{
@@ -42,13 +49,16 @@ function gate(msg=""){
       bt.disabled=true;bt.textContent="Проверяю…";er.textContent="";
       try{
         if(!window.crypto?.subtle||!window.DecompressionStream)throw new Error("old");
-        const t=await fetch(BOOT).then(r=>r.ok?r.text():Promise.reject(new TypeError("HTTP "+r.status))),k=await derive(sealed(t)&&JSON.parse(t).nick?nk.value:"",pw.value);
-        await unlock(t,k);key=k;mem.set("key",k);g.remove();root.classList.remove("locked");gating=null;scrollTo(0,0);done();
-      }catch(x){er.textContent=x.shut?"Ник или пароль не подошёл. Проверь язык клавиатуры, а в пароле ещё большие и маленькие буквы.":x.message==="old"?"Этот браузер слишком старый. Обнови его и попробуй снова.":"Нет связи. Проверь интернет и попробуй ещё раз.";bt.disabled=false;bt.textContent="Войти";pw.select();pw.focus()}
+        const t=await fetch(BOOT).then(r=>r.ok?r.text():Promise.reject(new TypeError("HTTP "+r.status))),j=sealed(t)?JSON.parse(t):{};let k=null;
+        // Сначала пробуем общий вход: он проверяется прямо на устройстве. Не подошёл, тогда спрашиваем сервер.
+        if(j.k||!j.u){k=await derive(j.nick?nk.value:"",pw.value);try{await unlock(t,k)}catch(x){if(!x.shut||!j.u)throw x;k=null}}
+        if(!k){const r=await server("login",{n:nk.value,p:pw.value,e:[j.e]});k={s:r.s,n:r.n,u:r.k};await unlock(t,k)}
+        key=k;mem.set("key",k);g.remove();root.classList.remove("locked");gating=null;scrollTo(0,0);done();
+      }catch(x){er.textContent=x.status===403||x.say?x.message:x.shut?"Ник или пароль не подошёл. Проверь язык клавиатуры, а в пароле ещё большие и маленькие буквы.":x.message==="old"?"Этот браузер слишком старый. Обнови его и попробуй снова.":"Нет связи. Проверь интернет и попробуй ещё раз.";bt.disabled=false;bt.textContent="Войти";pw.select();pw.focus()}
     };
   });
 }
-$("bye").onclick=async()=>{localStorage.removeItem("sz-key");try{await caches.delete("sz-data")}catch{}location.reload()};
+$("bye").onclick=async()=>{if(key?.s)await server("logout",{s:key.s}).catch(()=>{});localStorage.removeItem("sz-key");try{await caches.delete("sz-data")}catch{}location.reload()};
 // ---------- данные ----------
 let info={items:[]},D=[],BY=new Map,LV=[0,15],hist=false,hasQ=false;
 let fav=new Set(mem.get("fav",[])),deals=mem.get("deals",[]);
@@ -255,8 +265,16 @@ if(DK){
   DK.onLive(j=>{try{gotLive(JSON.parse(j))}catch(e){console.error(e)}});
   DK.onOpen(h=>{location.hash="#/item/"+h});
 }
-const list=()=>{$("out").innerHTML=V[sec].list()};
-function section(s,force){if(s===sec&&!force)return;const y=s!==sec;sec=s;document.querySelectorAll("nav a").forEach(a=>a.dataset.s===s?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current"));main.innerHTML=V[s].shell();list();if(y)scrollTo(0,0);banner();getLive()}
+// Эти разделы грузятся, только когда их открыли, чтобы прайс открывался так же быстро.
+const LAZY={auc:"auc.js",build:"build.js",more:"tools.js",donate:"tools.js",tree:"tools.js",snow:"tools.js",map:"tools.js",snake:"snake.js"},loads={};
+const lazy=f=>loads[f]??=new Promise((a,b)=>{const s=document.createElement("script");s.src=ver(f);s.onload=a;s.onerror=()=>{loads[f]=null;s.remove();b(new Error(f))};document.head.append(s)});
+const list=()=>{if(V[sec]?.list)$("out").innerHTML=V[sec].list()};
+function section(s,force){
+  if(s===sec&&!force)return;const y=s!==sec;if(y)V[sec]?.stop?.();sec=s;const own=document.querySelector(`nav a[data-s="${s}"]`);
+  document.querySelectorAll("nav a").forEach(a=>{a===own?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current");a.classList.toggle("on",a.dataset.s==="more"&&(!own||own.classList.contains("wide")))});
+  if(!V[s]){main.innerHTML='<div class="empty"><p>Открываю…</p></div>';scrollTo(0,0);lazy(LAZY[s]).then(()=>sec===s&&section(s,true),()=>{if(sec===s)main.innerHTML='<div class="empty"><p>Раздел не загрузился. Проверь интернет.</p><button class="go" onclick="location.reload()">Загрузить снова</button></div>'});return}
+  main.innerHTML=V[s].shell();list();V[s].start?.();if(y)scrollTo(0,0);banner();getLive();
+}
 
 // ---------- карточка предмета ----------
 let it=null; // {d,k,mode,buy,sell,cnt}
@@ -269,7 +287,7 @@ function matrix(d,cur){
 function card(s){
   const draw=h=>{if(s)put(dlg,h);else dlg.innerHTML=h}; // s как в repaint: меняем только цифры
   const{d,k}=it,v=get(d,k),o=stat(v||{}),w=risk(d,k),c=v?chg(d,v):null,multi=m=>d.w&&v&&series(d,k,m).length>1;
-  if(d.none){draw(`<div class="dh">${img(d)}<h2 id="dt">${esc(d.ru)}</h2><button data-fav aria-pressed="${fav.has(d.id)}" aria-label="В избранное">${STAR}</button><button data-x aria-label="Закрыть">${XX}</button></div><div class="db"><section><h3>Цены пока нет</h3><p>${d.k}${d.en!==d.ru?", "+esc(d.en):""}</p><p class="m">Сайт ещё не видел продаж этого предмета. Как только его продадут на аукционе, цена появится здесь сама.</p><div class="act"><button data-copy>Скопировать название</button></div><p id="msg" class="m" role="status" style="margin:10px 0 0"></p></section></div>`);return}
+  if(d.none){draw(`<div class="dh">${img(d)}<h2 id="dt">${esc(d.ru)}</h2><button data-fav aria-pressed="${fav.has(d.id)}" aria-label="В избранное">${STAR}</button><button data-x aria-label="Закрыть">${XX}</button></div><div class="db"><section><h3>Цены пока нет</h3><p>${d.k}${d.en!==d.ru?", "+esc(d.en):""}</p><p class="m">Сайт ещё не видел продаж этого предмета. Как только его продадут на аукционе, цена появится здесь сама.</p><div class="act"><button data-lots>Все лоты сейчас</button><button data-copy>Скопировать название</button></div><p id="msg" class="m" role="status" style="margin:10px 0 0"></p></section></div>`);return}
   const graph=o.pts.length>=3;if(!graph||(it.mode!=="one"&&!multi(it.mode)))it.mode="one";
   draw(`<div class="dh">${img(d)}<h2 id="dt">${esc(d.ru)}</h2><button data-fav aria-pressed="${fav.has(d.id)}" aria-label="В избранное">${STAR}</button><button data-x aria-label="Закрыть">${XX}</button></div><div class="db">
 ${d.w?`<section><h3>${isArt(d)?"Редкость и заточка":"Редкость"}</h3>${matrix(d,k)}</section>`:""}
@@ -277,7 +295,7 @@ ${v?`<section><h3>${d.w?vname(k,d):"Цена"}</h3><div class="big"><div><span c
 <section><h3>Колебания цены</h3>${graph?`${multi("q")||multi("l")?`<div class="seg"><button data-mode="one" aria-pressed="${it.mode==="one"}">Цена</button>${multi("q")?`<button data-mode="q" aria-pressed="${it.mode==="q"}">Все редкости${isArt(d)?" на +"+k.split("_")[1]:""}</button>`:""}${multi("l")?`<button data-mode="l" aria-pressed="${it.mode==="l"}">Разная заточка</button>`:""}</div>`:""}<div class="ch" id="ch"></div><p class="m" style="margin-top:8px">${it.mode==="one"?o.ok?"Синяя полоса показывает, где цена держалась чаще всего за 2 недели.":"":"Насколько цена ушла от своего уровня в начале графика."}</p>${table()}`:`<p class="m">Графика пока нет: сайту нужны цены за каждый день. ${info.source==="api"?d.s<5?"Эту вещь покупают очень часто, поэтому видны только продажи "+span(d.s)+". История копится, график появится через несколько дней.":"Продаж этого варианта было слишком мало.":"Он появится после первого обновления с ключом игры."}</p>`}</section>
 <section><h3>Посчитать перекуп</h3><p class="m">Бери не дороже, чтобы заработать:</p><div class="buy">${[5,10,20].map(m=>{const x=Math.floor(v.p*NET/(1+m/100)),s=v.q?share(v,x):null;return`<button data-buy="${x}">${m}% прибыли<span class="num">${sh(x)} ₽</span>${s===null?"":`<span>${s<.05?"почти не бывает":"так дёшево "+Math.round(s*100)+"% продаж"}</span>`}</button>`}).join("")}</div>
 <div class="ctl"><label>Куплю за 1 шт., ₽<input id="cb" type="number" min="0" inputmode="numeric" value="${it.buy}"></label><label>Продам за 1 шт., ₽<input id="cs" type="number" min="0" inputmode="numeric" value="${it.sell}"></label><label>Количество<input id="cn" type="number" min="1" inputmode="numeric" value="${it.cnt}"></label></div><div class="big" id="res" aria-live="polite"></div>
-<div class="act"><button class="go" data-add>Добавить в мои сделки</button><button data-copy>Скопировать название</button></div><p id="msg" class="m" role="status" style="margin:10px 0 0"></p></section>${sharp(d,k)}`:`<p class="warn">Для этого варианта продаж нет. Выбери другой в таблице.</p>`}</div>`);
+<div class="act"><button class="go" data-add>Добавить в мои сделки</button><button data-lots>Все лоты сейчас</button><button data-copy>Скопировать название</button></div><p id="msg" class="m" role="status" style="margin:10px 0 0"></p></section>${sharp(d,k)}`:`<p class="warn">Для этого варианта продаж нет. Выбери другой в таблице.</p>`}</div>`);
   if(v&&s!==1){calc();if(graph)chart($("ch"),series(d,k,it.mode),it.mode!=="one")}
 }
 function table(){const S=series(it.d,it.k,it.mode),I=[...new Set(S.flatMap(s=>stat(s.v).pts.map(p=>p.i)))].sort((a,b)=>b-a);return`<details><summary>Показать числами</summary><div class="tb"><table><thead><tr><th>День</th>${S.map(s=>`<th>${S.length>1?s.name:"Цена, ₽"}</th>`).join("")}${S.length===1?"<th>Продаж</th>":""}</tr></thead><tbody>${I.map(i=>`<tr><td>${day(i)}</td>${S.map(s=>`<td>${s.v.h[i]?nf(s.v.h[i]):""}</td>`).join("")}${S.length===1?`<td>${S[0].v.m?.[i]||""}</td>`:""}</tr>`).join("")}</tbody></table></div></details>`}
@@ -289,14 +307,16 @@ let from=false;
 function openItem(id,k){const d=BY.get(id);if(!d)return closeItem();if(d.w&&!d.w[k])k=d.top;if(!d.w)k="";const same=it&&it.d.id===id&&dlg.open;it={d,k,mode:same?it.mode:"one"};fill();const y=dlg.scrollTop,mx=dlg.querySelector(".mx")?.scrollLeft;card();if(!dlg.open)dlg.showModal();dlg.scrollTop=same?y:0;if(same&&mx!==undefined)dlg.querySelector(".mx").scrollLeft=mx;document.documentElement.style.overflow="hidden"}
 function closeItem(){it=null;document.documentElement.style.overflow="";if(dlg.open)dlg.close()}
 const leave=()=>{if(from){from=false;history.back()}else location.hash="#/"+(sec||"price")};
-function route(){const[a,b,c]=location.hash.replace(/^#\/?/,"").split("/");if(a==="item"){if(!sec)section(BY.get(b)?.w?"arts":"price");openItem(b,c)}else{closeItem();from=false;section(V[a]?a:"price")}}
+function route(){const[a,b,c]=location.hash.replace(/^#\/?/,"").split("/");if(a==="item"){if(!sec)section(BY.get(b)?.w?"arts":"price");openItem(b,c)}else{closeItem();from=false;if(sec===a&&V[a]?.path)V[a].path(b,c);else section(V[a]||LAZY[a]?a:"price")}}
 
 // ---------- события ----------
 addEventListener("hashchange",route);
 // Нет маленькой иконки (новый предмет): берём большую из базы EXBO.
 document.addEventListener("error",e=>{const t=e.target;if(!t.classList?.contains("i"))return;const i=t.dataset.i;delete t.dataset.i;t.dataset.s??=t.getAttribute("src");if(i&&!i.includes("/x/"))t.src=ICON+i;else t.removeAttribute("src")},true);
 document.addEventListener("click",x=>{const o=x.target.closest("[data-open]");if(o){from=!dlg.open;location.hash="#/item/"+o.dataset.open}});
-main.addEventListener("click",x=>{const b=x.target.closest("button");if(!b)return;const s=st[sec];
+// Разделы из отдельных файлов обрабатывают свои нажатия сами.
+for(const t of["click","input","change","submit"])main.addEventListener(t,x=>V[sec]?.on?.(x));
+main.addEventListener("click",x=>{const b=x.target.closest("button");if(!b||V[sec]?.on)return;const s=st[sec];
   if(b.dataset.install!==undefined){const a=ask;ask=null;a?.prompt();a?.userChoice.then(()=>sec==="install"&&!installed()&&list());return}
   if(b.dataset.link!==undefined){const u=location.origin+location.pathname+"#/install";(navigator.clipboard?.writeText(u)||Promise.reject()).then(()=>$("lm").textContent="Ссылка скопирована.",()=>$("lm").textContent=u);return}
   if(b.dataset.chip!==undefined){if(sec==="price")s.k=b.dataset.chip;if(sec==="arts"||sec==="mods")s.r=+b.dataset.chip;if(sec==="flip")s.t=b.dataset.chip;s.lim=60;const sl=main.querySelector(".chips").scrollLeft,sy=scrollY;section(sec,true);if(sec==="mods")scrollTo(0,sy);main.querySelector(".chips").scrollLeft=sl;main.querySelector(`[data-chip="${CSS.escape(b.dataset.chip)}"]`)?.focus({preventScroll:true})}
@@ -305,11 +325,12 @@ main.addEventListener("click",x=>{const b=x.target.closest("button");if(!b)retur
   else if(b.dataset.more!==undefined){s.lim+=60;list()}
   else if(b.dataset.del){deals=deals.filter(d=>String(d.t)!==b.dataset.del);mem.set("deals",deals);list()}
 });
-main.addEventListener("submit",x=>{x.preventDefault();const f=x.target,d=deals.find(d=>String(d.t)===f.dataset.sale),n=+f.elements[0].value;if(d&&n>0){d.s=n;mem.set("deals",deals);list()}});
-main.addEventListener("input",x=>{const k=x.target.dataset.f;if(!k)return;const s=st[sec];s[k]=x.target.value;s.lim=60;if(sec==="mods"){if(k==="r"){list();main.querySelector('[data-f="r"]')?.focus({preventScroll:true})}else $("mres").innerHTML=V.mods.res();return}if(sec==="flip")mem.set("flip",{bud:s.bud,min:s.min,n:s.n,k:s.k,sc:s.sc});list()});
+main.addEventListener("submit",x=>{x.preventDefault();if(V[sec]?.on)return;const f=x.target,d=deals.find(d=>String(d.t)===f.dataset.sale),n=+f.elements[0].value;if(d&&n>0){d.s=n;mem.set("deals",deals);list()}});
+main.addEventListener("input",x=>{const k=x.target.dataset.f;if(!k||V[sec]?.on)return;const s=st[sec];s[k]=x.target.value;s.lim=60;if(sec==="mods"){if(k==="r"){list();main.querySelector('[data-f="r"]')?.focus({preventScroll:true})}else $("mres").innerHTML=V.mods.res();return}if(sec==="flip")mem.set("flip",{bud:s.bud,min:s.min,n:s.n,k:s.k,sc:s.sc});list()});
 dlg.addEventListener("cancel",x=>{x.preventDefault();leave()});
 dlg.addEventListener("click",x=>{if(x.target===dlg)return leave();const b=x.target.closest("button");if(!b||!it)return;const z=b.dataset;
   if(z.x!==undefined)leave();
+  else if(z.lots!==undefined){from=false;location.hash="#/auc/"+it.d.id}
   else if(z.v){history.replaceState(null,"","#/item/"+it.d.id+"/"+z.v);openItem(it.d.id,z.v);dlg.querySelector(`[data-v="${z.v}"]`)?.focus({preventScroll:true})}
   else if(z.mode){it.mode=z.mode;const y=dlg.scrollTop;card();dlg.scrollTop=y;dlg.querySelector(`[data-mode="${z.mode}"]`)?.focus({preventScroll:true})}
   else if(z.buy){it.buy=+z.buy;$("cb").value=it.buy;calc()}
@@ -343,7 +364,7 @@ for(const t of["pointerdown","keydown","wheel","touchmove"])addEventListener(t,(
 function repaint(s){
   want=Math.max(want,s);clearTimeout(late);if(pressed&&Date.now()-pressed<5e3)return void(late=setTimeout(()=>repaint(want),300));
   s=want;want=0;if(it&&BY.has(it.d.id)){it.d=BY.get(it.d.id);if(dlg.open)card(s)}
-  if(sec&&$("out"))put($("out"),V[sec].list());
+  if(sec&&$("out")&&V[sec]?.list&&!V[sec].still)put($("out"),V[sec].list());
 }
 // Таймеры в шапке. Часы телефона могут врать, поэтому сверяем их с временем сервера.
 let skew=0;const now=()=>Date.now()+skew;
@@ -369,7 +390,7 @@ function applyLive(){
 }
 async function getLive(){
   if(!LIVE||gating||!info.updated||(!DK&&document.hidden)||Date.now()-liveAt<28e3)return;liveAt=Date.now();
-  try{const r=await fetch(LIVE+"all?t="+Object.values(have).join(),locked&&key?{method:"POST",body:key.t}:{});if(!r.ok)return;const j=await r.json();if(j.parts?.length){for(const p of j.parts)have[p.part||0]=p.updated;gotLive(...j.parts)}}catch{}
+  try{const r=await fetch(LIVE+"all?t="+Object.values(have).join(),locked&&key?{method:"POST",body:pass()}:{});if(!r.ok){if(locked&&key&&(r.status===403||(r.status===401&&key.s)))lose((await r.json().catch(()=>({}))).error||"Войди заново.");return}const j=await r.json();if(j.parts?.length){for(const p of j.parts)have[p.part||0]=p.updated;gotLive(...j.parts)}}catch{}
 }
 const have={}; // время каждой части лотов, которая у страницы уже есть
 function gotLive(...L){
@@ -388,7 +409,7 @@ function show(text,h){
   const j=JSON.parse(text);if(h)for(const d of j.items){const x=h.items[d.id];if(!x)continue;if(x.w){for(const k in x.w)if(d.w?.[k])Object.assign(d.w[k],x.w[k])}else Object.assign(d,x)}
   const first=!info.updated,was=sig();load(j);applyLive();
   if(first){route();if(back){if(it&&back.it){[it.buy,it.sell,it.cnt]=back.it;card()}scrollTo(0,back.y);dlg.scrollTop=back.dy;back=null}}
-  else{if(sig()!==was&&!it&&!main.contains(document.activeElement))section(sec,true);repaint(2)}
+  else{if(sig()!==was&&!it&&!V[sec]?.still&&!main.contains(document.activeElement))section(sec,true);repaint(2)}
   head();
 }
 async function more(){ // история цен
@@ -429,6 +450,6 @@ const beat=()=>{getLive();check();swap()};setInterval(beat,5e3);document.addEven
   const net=refresh(BOOT);
   // Старые незашифрованные цены из памяти не показываем, если на сайте уже есть пароль.
   try{const raw=await kept("fast.json"),t=LOCK&&!sealed(raw)?"":await unlock(raw);if(t&&!info.updated){light=t;show(t);more().catch(()=>{})}}catch(e){if(!e.shut)console.error(e)}
-  await net;beat();const idle=window.requestIdleCallback||(f=>setTimeout(f,300));idle(()=>getCat().then(()=>loadMods()).catch(()=>{}));
+  await net;beat();const idle=window.requestIdleCallback||(f=>setTimeout(f,300));lazy("theme.js").catch(()=>{});idle(()=>getCat().then(()=>loadMods()).catch(()=>{}));
 })();
 if(location.protocol==="https:"&&SW)SW.register("sw.js").catch(()=>{});

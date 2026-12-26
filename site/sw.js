@@ -1,5 +1,5 @@
 // Всё, кроме цен, берём из памяти телефона сразу. Цены всегда спрашиваем у сети, без интернета показываем последние.
-const SHELL="price-v9",ICONS="price-icons",DATA="sz-data";
+const SHELL="price-v10",ICONS="price-icons",DATA="sz-data";
 const FONTS=["tektur","golos"].flatMap(f=>["latin","latin-ext","cyrillic"].map(s=>`fonts/${f}-${s}.woff2`));
 const used=html=>[...html.matchAll(/[\w.-]+\?v=\w+/g)].map(m=>m[0]).filter(x=>!/^(fast|hist)/.test(x));
 self.addEventListener("install",e=>e.waitUntil((async()=>{
@@ -13,7 +13,7 @@ async function first(cache,req,old){ // сначала память, потом 
   catch(e){const any=await c.match(req,{ignoreSearch:true});if(any)return any;throw e}
 }
 // Страницу показываем из памяти сразу, свежую качаем фоном. Если изменился сам сайт, а не только цены, говорим об этом странице.
-const code=html=>html.replace(/(fast|hist|catalog|mods)\.json\?v=\w+/g,"");
+const code=html=>html.replace(/(fast|hist|catalog|mods|gear)\.json\?v=\w+/g,"");
 async function renew(c,old,url="./"){
   const r=await fetch(url,{cache:"no-cache"});if(!r.ok)return;const html=await r.clone().text(),before=await old.text();if(html===before)return;
   const fresh=code(html)!==code(before);if(fresh)await c.addAll([...new Set(used(html))]);
@@ -28,7 +28,7 @@ async function page(e){
 }
 self.addEventListener("fetch",e=>{
   const u=new URL(e.request.url),f=u.pathname.split("/").pop();
-  if(e.request.method!=="GET"||u.origin!==location.origin)return;
+  if(e.request.method!=="GET"||u.origin!==location.origin||u.pathname.includes("/admin/"))return; // приложение администратора живёт отдельно
   if(e.request.mode==="navigate")return void e.respondWith(page(e));
   if(u.pathname.includes("/ic/"))return void e.respondWith(first(ICONS,e.request));
   if(f==="fast.json"||f==="hist.json")return void e.respondWith(fetch(e.request.url,{cache:"no-cache"}).catch(async()=>(await(await caches.open(DATA)).match(f))||Response.error()));
