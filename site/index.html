@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
 </head><body>
-<header><div class="w bar"><a class="logo" href="#/price">Прайс STALZONE</a>
+<header><div class="w bar"><a class="logo" href="#/price">Прайс STALZONE</a><button id="fb" aria-label="Поиск по всему сайту" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 100 14 7 7 0 000-14zM16.5 16.5L21 21"/></svg><span>Поиск</span></button>
 <nav aria-label="Разделы">
 <a href="#/price" data-s="price"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Прайс</a>
 <a href="#/arts" data-s="arts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15l4-6 4 5 4-9 6 10"/></svg>Артефакты</a>
@@ -22,8 +22,10 @@
 <a href="#/more" data-s="more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"/></svg>Ещё</a>
 </nav></div></header>
 <div class="strip"><div class="w" id="upd"><span id="tl" hidden><i></i>Лоты <b></b> назад</span><span id="ta" hidden>Все цены <b></b> назад</span><span id="tn">Загружаю цены…</span></div></div><p id="say" role="status"></p>
-<div id="inst" class="w" hidden><p>Поставь прайс на телефон как приложение</p><a class="go" href="#/install">Установить</a><button data-noinst aria-label="Скрыть">✕</button></div>
-<main class="w" id="main"></main>
+<div id="tms" class="w" hidden></div>
+<div id="inst" class="w" hidden><p>Прайс можно поставить как приложение</p><a class="go" href="#/install">Установить</a><button data-noinst aria-label="Скрыть">✕</button></div>
+<main class="w" id="main"><div class="skel" aria-hidden="true"><i class="t"></i><i></i><i></i><i></i><i></i><i></i><i></i></div></main>
+<button id="up" hidden aria-label="Наверх"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5 12l7-7 7 7"/></svg></button>
 <footer class="w m"><p id="src"></p><p id="tophone"><a href="#/install">Установить на телефон</a></p><p><button id="bye" hidden>Выйти на этом устройстве</button></p><p>Названия и иконки взяты из <a href="https://github.com/EXBO-Studio/stalzone-database">официальной базы EXBO</a>, часть иконок из <a href="https://github.com/oarer/sc-db">sc-db</a> (CC BY-NC-ND 4.0). Сайт фанатский, с EXBO не связан. Комиссия аукциона принята за 5%.</p></footer>
 <dialog id="dlg" aria-labelledby="dt"></dialog>
 <script src="rank.js"></script>

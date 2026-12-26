@@ -46,13 +46,13 @@ window.deco=()=>{
 #deco{position:relative;height:0;z-index:1;pointer-events:none}#deco i{display:block;position:absolute;background-repeat:no-repeat}
 #deco .str{inset:0 0 auto;height:30px;background-image:${uri(tile(t,0))};background-repeat:repeat-x;background-position:50% 0}#deco .two{background-image:${uri(tile(t,1))};animation:dblink 2.4s ease-in-out infinite}${t.blink?"#deco .str:not(.two){animation:dblink 2.4s -1.2s ease-in-out infinite}":""}
 @keyframes dblink{50%{opacity:.45}}
-#deco .ico{right:16px;bottom:-12px;width:34px;height:34px;background-image:${uri(svg(34,34,t.logo,"-11 -2 22 24"))};z-index:5}
+#deco .ico{right:74px;bottom:-12px;width:34px;height:34px;background-image:${uri(svg(34,34,t.logo,"-11 -2 22 24"))};z-index:5}
 #deco .fall{position:fixed;inset:0;z-index:-1;overflow:hidden;opacity:${k==="summer"?.6:.3}}#deco{z-index:auto}#deco .str{z-index:1}#deco .fall i{top:-24px;width:var(--s);height:var(--s);background-size:contain;animation:dfall linear infinite;will-change:transform}
 @keyframes dfall{to{transform:translate(var(--x),calc(100vh + 48px)) rotate(var(--r))}}
-@media(min-width:760px) and (max-width:1179px){#deco .ico{display:none}}@media(min-width:1180px){#deco .ico{right:24px}}`;
+@media(min-width:760px) and (max-width:1239px){#deco .ico{display:none}}@media(min-width:1240px){#deco .ico{right:24px}}`;
   document.head.append(s);document.querySelector("header").after(box);
   // Гирлянда висит под синей полосой, над первым заголовком, где и так есть отступ.
-  const str=box.querySelectorAll(".str"),strip=document.querySelector(".strip");const fit=()=>{const h=strip.offsetHeight+(document.getElementById("inst").offsetHeight||0);str.forEach(e=>e.style.top=h+"px")};fit();window.decoFit?.disconnect();window.decoFit=new ResizeObserver(fit);decoFit.observe(strip);decoFit.observe(document.getElementById("inst"));
+  const str=box.querySelectorAll(".str"),strip=document.querySelector(".strip");const fit=()=>{const h=strip.offsetHeight+(document.getElementById("tms").offsetHeight||0)+(document.getElementById("inst").offsetHeight||0);str.forEach(e=>e.style.top=h+"px")};fit();window.decoFit?.disconnect();window.decoFit=new ResizeObserver(fit);decoFit.observe(strip);decoFit.observe(document.getElementById("inst"));decoFit.observe(document.getElementById("tms"));
 };
 deco();
 })();

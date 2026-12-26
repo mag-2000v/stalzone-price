@@ -35,3 +35,8 @@ self.addEventListener("fetch",e=>{
   if(u.searchParams.has("v")||u.pathname.includes("/fonts/"))return void e.respondWith(first(SHELL,e.request,u.searchParams.has("v")));
   e.respondWith(fetch(e.request).catch(async()=>(await caches.match(e.request,{ignoreSearch:true}))||Response.error()));
 });
+// Уведомления о бурях и выбросах присылает сервер. Текст приходит готовым.
+self.addEventListener("push",e=>{let d={};try{d=e.data.json()}catch{}
+  e.waitUntil(self.registration.showNotification(String(d.t||"Бури и выбросы"),{body:String(d.b||"Открой прайс, там расписание."),icon:"icon-192.png",badge:"badge.png",tag:String(d.k||"when"),renotify:true,vibrate:d.k==="emission"?[300,120,300,120,300]:[200,100,200],data:"#/when"}))});
+self.addEventListener("notificationclick",e=>{e.notification.close();const go=e.notification.data||"#/when";
+  e.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(async L=>{const c=L.find(x=>x.url.startsWith(self.registration.scope));if(!c)return self.clients.openWindow("./"+go);await c.focus().catch(()=>{});c.postMessage({go})}))});

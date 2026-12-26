@@ -19,6 +19,9 @@ async function read(path) {
   return { id: j.id, ru: j.name?.lines?.ru || j.id, color: j.color, ...out };
 }
 const files = async d => (await readdir(`${dir}/${d}`)).filter(f => f.endsWith(".json")).map(f => `${d}/${f}`);
+// Дополнительные свойства, которые открываются на +5, +10 и +15. В базе EXBO их нет. Значения для качества 100% взяты со stalzone.wiki
+// 17.12.2026 и сверены с osxc-pro.ru и waypointlab.ru. У «Радиатора» и «Хрусталя» горение осталось в старых единицах (−0,1), пересчитано в новые, как у остальных (×20).
+const extra = JSON.parse(await readFile(new URL("../data/art-extra.json", import.meta.url), "utf8"));
 const armor = [], cont = [], art = [];
 for (const c of ["combat", "combined", "scientist", "clothes"]) for (const f of await files("armor/" + c)) {
   const x = await read(`${dir}/${f}`), up = [];
@@ -26,7 +29,7 @@ for (const c of ["combat", "combined", "scientist", "clothes"]) for (const f of 
   if (Object.keys(x.s).length) armor.push([x.id, `armor/${c}/${x.id}`, x.ru, x.info.rank || "", x.info.category || "", x.s, up.length === 15 ? up : []]);
 }
 for (const c of ["containers", "backpacks"]) for (const f of await files(c)) { const x = await read(`${dir}/${f}`); if (x.info.size) cont.push([x.id, `${c}/${x.id}`, x.ru, x.info.rank || "", x.info.size, r3(x.info.effectiveness), r3(x.info.inner_protection), x.s]); }
-for (const c of await readdir(`${dir}/artefact`)) for (const f of await files("artefact/" + c)) { const x = await read(`${dir}/${f}`); if (Object.keys(x.s).length) art.push([x.id, `artefact/${c}/${x.id}`, x.ru, x.s, Object.keys(x.bad)]); }
+for (const c of await readdir(`${dir}/artefact`)) for (const f of await files("artefact/" + c)) { const x = await read(`${dir}/${f}`); if (Object.keys(x.s).length || extra[x.id]) art.push([x.id, `artefact/${c}/${x.id}`, x.ru, x.s, Object.keys(x.bad), extra[x.id] || []]); }
 if (armor.length < 100 || cont.length < 40 || art.length < 80) throw new Error(`Слишком мало данных: ${armor.length}, ${cont.length}, ${art.length}`);
 await writeFile(OUT, JSON.stringify({ updated: process.env.GEAR_DATE || new Date().toISOString(), stats, armor, cont, art }));
 console.log(`Сборки: брони ${armor.length}, контейнеров и рюкзаков ${cont.length}, артефактов ${art.length}, характеристик ${Object.keys(stats).length}`);

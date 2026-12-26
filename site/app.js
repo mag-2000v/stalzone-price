@@ -94,11 +94,11 @@ function gate(msg=""){
     const w=mem.get("wait",null);w?.s&&!msg?wait(w):signin(msg);
   });
 }
-$("bye").onclick=async()=>{if(key?.s)await server("logout",{s:key.s}).catch(()=>{});localStorage.removeItem("sz-key");try{await caches.delete("sz-data")}catch{}location.reload()};
+$("bye").onclick=async()=>{try{const r=await SW?.getRegistration();await(await r?.pushManager?.getSubscription())?.unsubscribe();mem.set("bell",{k:[],q:true,at:0})}catch{}if(key?.s)await server("logout",{s:key.s}).catch(()=>{});localStorage.removeItem("sz-key");try{await caches.delete("sz-data")}catch{}location.reload()};
 // ---------- данные ----------
 let info={items:[]},D=[],BY=new Map,LV=[0,15],hist=false,hasQ=false;
 let fav=new Set(mem.get("fav",[])),deals=mem.get("deals",[]);
-const st={price:{q:"",k:"Все",s:"a",lim:60},arts:{q:"",r:0,l:0,s:"v",lim:60},flip:{t:"top",w:"all",s:"p",lim:40,bud:"",min:10,n:5,k:"Все",sc:"",...mem.get("flip",{})}};
+const st={price:{q:"",k:"Все",s:mem.get("ps","v"),lim:60},arts:{q:"",r:0,l:0,s:"v",lim:60},flip:{t:"top",w:"all",s:"p",lim:40,bud:"",min:10,n:5,k:"Все",sc:"",...mem.get("flip",{})}};
 const vname=(k,d)=>{const[q,l]=k.split("_");return QN[q]+(d&&!isArt(d)?"":", +"+l)};
 const vtag=(k,d)=>`<span class="q" style="--c:${QC[k[0]]}">${vname(k,d)}</span>`;
 function load(j){
@@ -169,8 +169,8 @@ const age=()=>{if(liveOn())return`<p class="m"><span class="u">Лоты обно
 const ageAll=()=>liveOn()?`<p class="m">Лоты ходовых вещей проверяются раз в 1–2 минуты, остальных при полном сборе цен. У свежих лотов написано, когда их проверили.</p>`:age();
 const V={
 price:{
-  shell(){const s=st.price;return`<div class="head"><h1>За сколько продавать</h1><p>Нажми на предмет: увидишь цену, прибыль и до какой суммы его выгодно брать.</p></div>
-<div class="ctl"><label class="wide">Поиск на русском или английском<input type="search" data-f="q" value="${esc(s.q)}" placeholder="Например, Морозец"></label><label>Сортировка<select data-f="s">${opts([["a","По алфавиту"],["p","Сначала дорогие"],["v","Чаще продаются"],["c","Сильнее выросли"],["d","Сильнее упали"]],s.s)}</select></label></div>
+  shell(){const s=st.price;return`<div class="head"><h1>За сколько продавать</h1><p>Нажми на предмет, увидишь цену и прибыль.</p></div>
+<div class="ctl one"><input type="search" data-f="q" value="${esc(s.q)}" placeholder="Поиск: Морозец" aria-label="Поиск на русском или английском"><select data-f="s" aria-label="Сортировка">${opts([["v","Ходовые"],["a","По алфавиту"],["p","Дорогие"],["c","Выросли"],["d","Упали"]],s.s)}</select></div>
 ${chips("Категория",[...cats([...D,...X]).map(k=>[k,k]),["fav","Избранное"]],s.k)}<div id="out"></div>`},
   list(){const s=st.price,q=low(s.q.trim()),P=d=>d.w?Math.max(0,...Object.values(d.w).filter(v=>v.n>=3||v.e).map(v=>v.p)):d.p,Vv=d=>d.w&&d.sum?d.sum/(d.s||14):d.v||0,C=d=>d.w?chg(d,d.w[d.top]||{}):chg(d,d);
     const O={a:(a,b)=>a.z.localeCompare(b.z,"ru"),p:(a,b)=>P(b)-P(a),v:(a,b)=>Vv(b)-Vv(a),c:(a,b)=>(C(b)??-1e9)-(C(a)??-1e9),d:(a,b)=>(C(a)??1e9)-(C(b)??1e9)};
@@ -183,9 +183,9 @@ ${chips("Категория",[...cats([...D,...X]).map(k=>[k,k]),["fav","Изб�
       return`<button class="row" ${link(d)}>${img(d)}<b>${esc(d.ru)}</b><span class="num">${sv}</span><span class="m">${t}</span><span class="r ${cls(c)}">${c==null?"":pc(c)+" за 7 дней"}</span></button>`}).join("")+moreBtn(R.length,s.lim)+(R.length>s.lim&&!q?"":rest)}
 },
 arts:{
-  shell(){const s=st.arts;return`<div class="head"><h1>Как скачут артефакты</h1><p>Выбери редкость и заточку. Внутри артефакта будет таблица всех вариантов сразу.</p></div>
+  shell(){const s=st.arts;return`<div class="head"><h1>Как скачут артефакты</h1><p>Выбери редкость и заточку, потом нажми на артефакт.</p></div>
 ${chips("Редкость",QN.map((n,i)=>[i,n,`class="rq" style="--c:${QC[i]}"`]),s.r)}
-<div class="ctl"><label>Заточка<select data-f="l">${opts(LV.map(l=>[l,"+"+l]),s.l)}</select></label><label>Сортировка<select data-f="s">${opts([["v","Чаще продаются"],...(hist?[["w","Сильнее скачут"],["c","Сильнее выросли"],["d","Сильнее упали"]]:[]),["p","Сначала дорогие"],["a","По алфавиту"]],s.s)}</select></label><label class="wide">Поиск<input type="search" data-f="q" value="${esc(s.q)}" placeholder="Например, Атом"></label></div>
+<div class="ctl"><label>Заточка<select data-f="l">${opts(LV.map(l=>[l,"+"+l]),s.l)}</select></label><label>Сортировка<select data-f="s">${opts([["v","Чаще продаются"],...(hist?[["w","Сильнее скачут"],["c","Сильнее выросли"],["d","Сильнее упали"]]:[]),["p","Сначала дорогие"],["a","По алфавиту"]],s.s)}</select></label><input class="wide" type="search" data-f="q" value="${esc(s.q)}" placeholder="Поиск: Атом" aria-label="Поиск артефакта"></div>
 ${hist?"":`<p class="warn">Графиков колебаний пока нет: сайту нужны цены за каждый день. Они появятся после первого обновления с ключом игры. Сейчас видны средние цены и самые дешёвые лоты.</p>`}<div id="out"></div>`},
   list(){const s=st.arts,q=low(s.q.trim()),k=s.r+"_"+s.l,g=d=>d.w[k],c=d=>stat(g(d)).c;
     const O={a:(a,b)=>a.z.localeCompare(b.z,"ru"),p:(a,b)=>g(b).p-g(a).p,v:(a,b)=>perDay(b,g(b))-perDay(a,g(a)),w:(a,b)=>(stat(g(b)).sw??-1)-(stat(g(a)).sw??-1),c:(a,b)=>(c(b)??-1e9)-(c(a)??-1e9),d:(a,b)=>(c(a)??1e9)-(c(b)??1e9)};
@@ -293,23 +293,23 @@ addEventListener("beforeinstallprompt",e=>{e.preventDefault();ask=e;if(sec==="in
 addEventListener("appinstalled",()=>{ask=null;$("inst").hidden=true;if(sec==="install")$("out").innerHTML=`<div class="empty"><p class="u">Готово. Иконка «Прайс SZ» появится на главном экране.</p></div>`});
 $("inst").addEventListener("click",e=>{if(e.target.closest("[data-noinst]")){mem.set("noinst",true);$("inst").hidden=true}});
 // ---------- программа для ПК ----------
-const DK=window.desk;let deskKey=false;
+const DK=window.desk;let deskKey=false,deskOff=false;
 if(DK){
   const b=document.createElement("div");b.className="desk";b.innerHTML='<button data-top aria-pressed="false">Поверх игры</button><button data-set>Настройки</button>';document.querySelector(".bar").append(b);$("tophone").hidden=true;
   b.addEventListener("click",e=>{const t=e.target.closest("button");if(t)t.dataset.top!==undefined?DK.top():DK.settings()});
-  DK.onState(s=>{deskKey=s.key;b.firstChild.setAttribute("aria-pressed",s.top)});
+  DK.onState(s=>{deskKey=s.key;deskOff=s.notify===false;b.firstChild.setAttribute("aria-pressed",s.top)});
   DK.onLive(j=>{try{gotLive(JSON.parse(j))}catch(e){console.error(e)}});
-  DK.onOpen(h=>{location.hash="#/item/"+h});
+  DK.onOpen(h=>{location.hash=/^#\//.test(h)?h:"#/item/"+h});
 }
 // Эти разделы грузятся, только когда их открыли, чтобы прайс открывался так же быстро.
-const LAZY={auc:"auc.js",build:"build.js",more:"tools.js",donate:"tools.js",tree:"tools.js",snow:"tools.js",map:"tools.js",snake:"snake.js"},loads={};
+const LAZY={when:"when.js",players:"players.js",clans:"players.js",auc:"auc.js",build:"build.js",more:"tools.js",donate:"tools.js",tree:"tools.js",snow:"tools.js",map:"tools.js",snake:"snake.js"},loads={};
 const lazy=f=>loads[f]??=new Promise((a,b)=>{const s=document.createElement("script");s.src=ver(f);s.onload=a;s.onerror=()=>{loads[f]=null;s.remove();b(new Error(f))};document.head.append(s)});
 const list=()=>{if(V[sec]?.list)$("out").innerHTML=V[sec].list()};
 function section(s,force){
-  if(s===sec&&!force)return;const y=s!==sec;if(y)V[sec]?.stop?.();sec=s;const own=document.querySelector(`nav a[data-s="${s}"]`);
+  if(s===sec&&!force)return;const y=s!==sec,to=y&&nav==="traverse"?ys[s]||0:0;if(y){if(sec)ys[sec]=scrollY;V[sec]?.stop?.()}sec=s;document.documentElement.dataset.sec=s;const own=document.querySelector(`nav a[data-s="${s}"]`);
   document.querySelectorAll("nav a").forEach(a=>{a===own?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current");a.classList.toggle("on",a.dataset.s==="more"&&(!own||own.classList.contains("wide")))});
   if(!V[s]){main.innerHTML='<div class="empty"><p>Открываю…</p></div>';scrollTo(0,0);lazy(LAZY[s]).then(()=>sec===s&&section(s,true),()=>{if(sec===s)main.innerHTML='<div class="empty"><p>Раздел не загрузился. Проверь интернет.</p><button class="go" data-again>Загрузить снова</button></div>'});return}
-  main.innerHTML=V[s].shell();list();V[s].start?.();if(y)scrollTo(0,0);banner();getLive();
+  main.innerHTML=V[s].shell();list();V[s].start?.();if(y){scrollTo(0,to);if(to)requestAnimationFrame(()=>scrollTo(0,to))}banner();getLive();
 }
 
 // ---------- карточка предмета ----------
@@ -340,10 +340,32 @@ function sharp(d,k){if(!d.w)return"";const q=k.split("_")[0],a=d.w[q+"_0"];if(!a
 function calc(){const b=it.buy,s=it.sell,n=it.cnt,g=(s*NET-b)*n;$("res").innerHTML=`<div><span class="m">Прибыль после 5%</span><span class="num ${cls(g)}">${g>0?"+":""}${f(g)}</span></div><div><span class="m">Это от вложенного</span><span class="num ${cls(g)}">${b>0?pc((s*NET/b-1)*100):"нет цены"}</span></div><div><span class="m">В ноль, если продать за</span><span class="num">${f(Math.ceil(b/NET))}</span></div>`}
 function fill(){const v=get(it.d,it.k);if(!v)return;it.sell=v.p;it.buy=v.b&&v.b<v.p*NET?v.b:Math.floor(v.p*NET/1.1);it.cnt=1}
 let from=false;
-function openItem(id,k){const d=BY.get(id);if(!d)return closeItem();if(d.w&&!d.w[k])k=d.top;if(!d.w)k="";const same=it&&it.d.id===id&&dlg.open;it={d,k,mode:same?it.mode:"one"};fill();const y=dlg.scrollTop,mx=dlg.querySelector(".mx")?.scrollLeft;card();if(!dlg.open)dlg.showModal();dlg.scrollTop=same?y:0;if(same&&mx!==undefined)dlg.querySelector(".mx").scrollLeft=mx;document.documentElement.style.overflow="hidden"}
+function openItem(id,k){const d=BY.get(id);if(!d)return closeItem();if(d.w&&!d.w[k])k=d.top;if(!d.w)k="";mem.set("seen",[id,...mem.get("seen",[]).filter(x=>x!==id)].slice(0,12));const same=it&&it.d.id===id&&dlg.open;it={d,k,mode:same?it.mode:"one"};fill();const y=dlg.scrollTop,mx=dlg.querySelector(".mx")?.scrollLeft;card();if(!dlg.open)dlg.showModal();dlg.scrollTop=same?y:0;if(same&&mx!==undefined)dlg.querySelector(".mx").scrollLeft=mx;document.documentElement.style.overflow="hidden"}
 function closeItem(){it=null;document.documentElement.style.overflow="";if(dlg.open)dlg.close()}
 const leave=()=>{if(from){from=false;history.back()}else location.hash="#/"+(sec||"price")};
-function route(){const[a,b,c]=location.hash.replace(/^#\/?/,"").split("/");if(a==="item"){if(!sec)section(BY.get(b)?.w?"arts":"price");openItem(b,c)}else{closeItem();from=false;if(sec===a&&V[a]?.path)V[a].path(b,c);else section(V[a]||LAZY[a]?a:"price")}}
+// Кнопка «Назад» возвращает на то же место списка, а переход по меню открывает раздел сверху.
+const ys={};let nav="";window.navigation?.addEventListener("navigate",e=>{nav=e.navigationType});try{history.scrollRestoration="manual"}catch{}
+window.wentBack=()=>nav==="traverse";
+function route(){if(fnd.open)fnd.close();const[a,b,c]=location.hash.replace(/^#\/?/,"").split("/");if(a==="item"){if(!sec)section(BY.get(b)?.w?"arts":"price");openItem(b,c)}else{closeItem();from=false;if(sec===a&&V[a]?.path)V[a].path(b,c);else section(V[a]||LAZY[a]?a:"price")}}
+
+// ---------- общий поиск ----------
+// Ищет сразу по предметам и разделам, открывается кнопкой в шапке или клавишами Ctrl+K и /.
+const PLACES=[["price","Прайс","цены продать"],["arts","Артефакты","арты редкость"],["flip","Перекуп","топ выгодные лоты"],["auc","Аукцион","лоты"],["when","Бури и выбросы","таймер буря выброс уведомления"],["players","Игроки","игрок статистика ник профиль"],["clans","Кланы","клан сила рейтинг"],["build","Калькулятор сборок","сборка сборки билд броня контейнер"],["mods","Модули","модуль ядро ядра"],["deals","Мои сделки","прибыль"],["donate","Калькулятор доната","сталкоины"],["tree","Ёлочка и подарки","игрушки елка"],["snow","Помощник для Снеговика","снеговик турбовик кейсы"],["map","Карта Зоны","карта тайник тайники"],["snake","Змейка","игра"],["install","Установить на телефон","приложение"]];
+const fnd=document.createElement("dialog");fnd.id="fnd";fnd.setAttribute("aria-label","Поиск");fnd.innerHTML=`<div class="fh"><input type="search" id="fq" placeholder="Предмет, раздел или ник" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"><button data-x aria-label="Закрыть">${XX}</button></div><div id="fr"></div>`;document.body.append(fnd);
+const seen=()=>mem.get("seen",[]);
+function hunt(){
+  const q=low($("fq").value.trim()),R=[],item=d=>`<a class="row" href="#/item/${d.id}">${img(d)}<b>${esc(d.ru)}</b><span class="num">${d.w||!d.p?"":sh(d.p)+" ₽"}</span><span class="m">${esc(d.k)}</span></a>`,place=p=>`<a class="pc" href="#/${p[0]}">${p[1]}</a>`;
+  if(!q){const L=seen().map(id=>BY.get(id)).filter(Boolean).slice(0,8);R.push(L.length?`<h3>Недавно открывал</h3>${L.map(item).join("")}`:"",`<h3>Разделы</h3><div class="pcs">${PLACES.map(place).join("")}</div>`)}
+  else{const P=PLACES.filter(p=>low(p[1]+" "+p[2]).includes(q)),v=d=>d.w?d.sum||0:(d.v||0)*14,I=[...D,...X].filter(d=>d.z.includes(q)).sort((a,b)=>(low(b.ru).startsWith(q)-low(a.ru).startsWith(q))||v(b)-v(a)).slice(0,25),n=$("fq").value.trim();
+    if(P.length)R.push(`<div class="pcs">${P.map(place).join("")}</div>`);R.push(I.map(item).join(""));if(/^[\p{L}\p{N}_.-]{2,32}$/u.test(n))R.push(`<a class="row pl" href="#/players/${encodeURIComponent(n)}"><b>Найти игрока «${esc(n)}»</b><span class="m">Статистика на EU, нужен точный ник</span></a>`);if(!P.length&&!I.length)R.unshift('<p class="empty">Предметов и разделов с таким названием нет.</p>')}
+  $("fr").innerHTML=R.join("");$("fr").scrollTop=0;
+}
+function openFind(){if(gating||fnd.open)return;if(dlg.open)closeItem();$("fq").value="";hunt();document.documentElement.style.overflow="hidden";fnd.showModal();$("fq").focus()}
+fnd.addEventListener("close",()=>{if(!dlg.open)document.documentElement.style.overflow=""});
+$("fb").onclick=openFind;$("fq").oninput=hunt;fnd.addEventListener("click",e=>{if(e.target===fnd||e.target.closest("[data-x]"))fnd.close();else if(e.target.closest("a"))fnd.close()});
+$("fq").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$("fr").querySelector("a.row,a.pc")?.click()}});
+addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.code==="KeyK"||(e.key==="/"&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName))){e.preventDefault();openFind()}});
+const upb=$("up");addEventListener("scroll",()=>{upb.hidden=scrollY<1400},{passive:true});upb.onclick=()=>scrollTo({top:0,behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});
 
 // ---------- события ----------
 addEventListener("hashchange",route);
@@ -362,7 +384,7 @@ main.addEventListener("click",x=>{const b=x.target.closest("button");if(!b||V[se
   else if(b.dataset.del){deals=deals.filter(d=>String(d.t)!==b.dataset.del);mem.set("deals",deals);list()}
 });
 main.addEventListener("submit",x=>{x.preventDefault();if(V[sec]?.on)return;const f=x.target,d=deals.find(d=>String(d.t)===f.dataset.sale),n=+f.elements[0].value;if(d&&n>0){d.s=n;mem.set("deals",deals);list()}});
-main.addEventListener("input",x=>{const k=x.target.dataset.f;if(!k||V[sec]?.on)return;const s=st[sec];s[k]=x.target.value;s.lim=60;if(sec==="mods"){if(k==="r"){list();main.querySelector('[data-f="r"]')?.focus({preventScroll:true})}else $("mres").innerHTML=V.mods.res();return}if(sec==="flip")mem.set("flip",{bud:s.bud,min:s.min,n:s.n,k:s.k,sc:s.sc});list()});
+main.addEventListener("input",x=>{const k=x.target.dataset.f;if(!k||V[sec]?.on)return;const s=st[sec];s[k]=x.target.value;s.lim=60;if(sec==="mods"){if(k==="r"){list();main.querySelector('[data-f="r"]')?.focus({preventScroll:true})}else $("mres").innerHTML=V.mods.res();return}if(sec==="price"&&k==="s")mem.set("ps",s.s);if(sec==="flip")mem.set("flip",{bud:s.bud,min:s.min,n:s.n,k:s.k,sc:s.sc});list()});
 dlg.addEventListener("cancel",x=>{x.preventDefault();leave()});
 dlg.addEventListener("click",x=>{if(x.target===dlg)return leave();const b=x.target.closest("button");if(!b||!it)return;const z=b.dataset;
   if(z.x!==undefined)leave();
@@ -410,7 +432,31 @@ function tick(){
   $("tl").hidden=!live;if(live){set($("tl").querySelector("b"),clock(l));$("tl").classList.toggle("old",l>5*6e4)}
   $("ta").hidden=false;set($("ta").querySelector("b"),clock(a));set($("tn"),navigator.onLine===false?"Нет интернета, показаны последние цены.":a>12*36e5?"Цены могли устареть, проверь лоты в игре.":"");
 }
-setInterval(()=>document.hidden||tick(),1e3);
+// Таймеры бури и выброса. Видны на каждом экране, нажатие открывает расписание и уведомления.
+let W=null,bell=Object.assign({k:[],q:true,at:0},mem.get("bell",{})),synced=false;
+const hms=ms=>{const s=Math.max(0,Math.round(ms/1e3)),p=x=>String(x).padStart(2,"0"),h=Math.floor(s/3600);return(h?h+":"+p(Math.floor(s/60)%60):Math.floor(s/60))+":"+p(s%60)};
+function tiles(w,n){
+  const at=t=>new Date(t).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"}),T=[],on=w.storms.find(s=>n>=s[0]&&n<s[1]),next=w.storms.find(s=>n<s[0]);
+  if(on)T.push({c:"live",l:"Идёт буря, ещё",v:hms(on[1]-n),s:"примерно до "+at(on[1])});
+  else if(next)T.push({c:next[0]-n<3e5?"soon":"",l:"До бури",v:hms(next[0]-n),s:"примерно в "+at(next[0])});
+  else if(n<w.season)T.push({c:"",l:"До бури",v:"после выброса",s:"через 5 минут после него"});
+  if(w.c&&n<w.till)T.push({c:"alarm",l:"Идёт выброс, ещё",v:hms(w.till-n),s:"срочно в укрытие"});
+  else if(n<w.from)T.push({c:w.from-n<6e5?"soon":"",l:"До выброса",v:hms(w.from-n),s:"не раньше "+at(w.from)});
+  else if(n<w.to)T.push({c:"soon",l:"Выброс возможен",v:"в любой момент",s:"не позже "+at(w.to)});
+  else T.push({c:"",l:"До выброса",v:n<w.to+18e5?"вот-вот":"нет данных",s:n<w.to+18e5?"уже пора":"возможно, техработы"});
+  return T;
+}
+function timers(){
+  const b=$("tms");b.hidden=!W;if(!W)return;
+  put(b,tiles(W,now()).map(t=>`<a class="tmr ${t.c}" href="#/when"><span>${t.l}</span><b class="tv">${t.v}</b><small>${t.s}</small></a>`).join(""));if(sec==="when")V.when?.draw?.();
+}
+function gotWhen(w){
+  if(!w?.from)return;W=w;timers();if(!synced&&bell.k.length&&!DK&&Date.now()-bell.at>864e5){synced=true;lazy("when.js").then(()=>window.bellSync()).catch(()=>{})}
+  // Программа для ПК показывает уведомления сама, пока открыта или свёрнута в трей.
+  if(!DK?.note||!bell.k.length)return;const h=new Date().getHours(),told=mem.get("told",[]);
+  for(const x of w.notes||[]){if(told.includes(x.id)||now()-x.at>36e4||!bell.k.includes(x.k))continue;told.push(x.id);mem.set("told",told.slice(-20));if(!(bell.q&&(h>=23||h<8)))DK.note(x.t,x.b,"#/when")}
+}
+setInterval(()=>{if(!document.hidden){tick();timers()}},1e3);
 function head(){
   const t=x=>new Date(x).toLocaleString("ru-RU",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"});tick();$("ta").title="Полный сбор цен: "+t(info.updated);if(live)$("tl").title="Последняя проверка лотов: "+t(live.t);
   $("bye").hidden=!locked||!key;
@@ -426,7 +472,7 @@ function applyLive(){
 }
 async function getLive(){
   if(!LIVE||gating||!info.updated||(!DK&&document.hidden)||Date.now()-liveAt<28e3)return;liveAt=Date.now();
-  try{const r=await fetch(LIVE+"all?t="+Object.values(have).join(),locked&&key?{method:"POST",body:pass()}:{});if(!r.ok){if(locked&&key&&(r.status===403||(r.status===401&&key.s)))lose((await r.json().catch(()=>({}))).error||"Войди заново.");return}const j=await r.json();if(j.parts?.length){for(const p of j.parts)have[p.part||0]=p.updated;gotLive(...j.parts)}}catch{}
+  try{const r=await fetch(LIVE+"all?t="+Object.values(have).join(),locked&&key?{method:"POST",body:pass()}:{});if(!r.ok){if(locked&&key&&(r.status===403||(r.status===401&&key.s)))lose((await r.json().catch(()=>({}))).error||"Войди заново.");return}const j=await r.json();gotWhen(j.when);if(j.parts?.length){for(const p of j.parts)have[p.part||0]=p.updated;gotLive(...j.parts)}}catch{}
 }
 const have={}; // время каждой части лотов, которая у страницы уже есть
 function gotLive(...L){
@@ -478,7 +524,7 @@ function swap(){
   if(!swapOn||(!document.hidden&&Date.now()-lastUse<(/INPUT|SELECT/.test(document.activeElement?.tagName)?12e4:2e4)))return;swapOn=false;
   ses.set("back",{t:Date.now(),st,y:scrollY,dy:dlg.scrollTop,it:it&&[it.buy,it.sell,it.cnt]});location.reload();
 }
-SW?.addEventListener("message",e=>{if(e.data==="new"){swapOn=true;swap()}});
+SW?.addEventListener("message",e=>{if(e.data?.go)location.hash=e.data.go;if(e.data==="new"){swapOn=true;swap()}});
 const beat=()=>{getLive();check();swap()};setInterval(beat,5e3);document.addEventListener("visibilitychange",()=>{tick();beat()});addEventListener("online",()=>{verAt=liveAt=0;beat()});
 (async()=>{
   const b=ses.get("back");ses.set("back",null);if(b&&Date.now()-b.t<6e4){back=b;for(const k in b.st)if(st[k])Object.assign(st[k],b.st[k])}

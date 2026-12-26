@@ -32,7 +32,7 @@ function area() {
 }
 const remember = () => { if (win && !win.isMaximized() && !win.isMinimized() && !win.isDestroyed()) { S.bounds[mode()] = win.getBounds(); clearTimeout(remember.t); remember.t = setTimeout(save, 500); } };
 const state = () => ({ top: S.top, opacity: S.opacity, hotkey: S.hotkey, hotOk, tray: S.tray, notify: S.notify, min: S.min, max: S.max, start: WIN && app.getLoginItemSettings().openAtLogin, canStart: WIN && app.isPackaged, hasKey: !!S.key, live: liveMsg, version: app.getVersion() });
-function broadcast() { win?.webContents.send("state", { top: S.top, key: !!S.key }); setWin?.webContents.send("state", state()); menu(); }
+function broadcast() { win?.webContents.send("state", { top: S.top, key: !!S.key, notify: S.notify, version: app.getVersion() }); setWin?.webContents.send("state", state()); menu(); }
 
 function setTop(on) {
   if (on === S.top) return;
@@ -137,6 +137,8 @@ async function tick() {
 // ---------- связь с окнами ----------
 const fromSite = e => e.sender === win?.webContents && e.senderFrame?.url.startsWith(SITE), fromSet = e => !!setWin && e.sender === setWin.webContents && e.senderFrame?.url.startsWith("file:");
 ipcMain.on("deals", (e, l) => { if (fromSite(e)) deals(l); });
+// Уведомления о бурях и выбросах: когда и что показать, решает сайт, поэтому новые виды уведомлений не потребуют новой программы.
+ipcMain.on("note", (e, t, b, go) => { if (fromSite(e) && S.notify) note(String(t).slice(0, 80), String(b).slice(0, 240), /^#\/[\w/-]{1,60}$/.test(go) ? go : ""); });
 ipcMain.on("top", e => { if (fromSite(e)) setTop(!S.top); });
 ipcMain.on("settings", e => { if (fromSite(e)) openSettings(); });
 ipcMain.handle("get", e => fromSet(e) ? state() : null);
