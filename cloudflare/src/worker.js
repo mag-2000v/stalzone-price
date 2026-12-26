@@ -1,6 +1,6 @@
 // Точка входа воркера: расписание, живые лоты, лоты одного предмета для раздела «Аукцион» и вход пользователей.
 import { update, startRobot, trusted } from "./index.js";
-import { users, session, blockedIp, robotPass, tidyUp, body, parse, Stop } from "./users.js";
+import { users, regOn, session, blockedIp, robotPass, tidyUp, body, parse, Stop } from "./users.js";
 
 const json = (status, body, h = {}) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", ...h } });
 const sha = async t => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, "0")).join("");
@@ -57,8 +57,8 @@ export default {
         const rows = await env.DB.prepare("SELECT k, CASE WHEN k LIKE 'live%' THEN substr(v, 13, 24) ELSE v END AS v FROM live WHERE k LIKE 'live%' OR k LIKE 'stat%' ORDER BY k").all().then(r => r.results, () => []);
         return json(200, { now: new Date().toISOString(), ...Object.fromEntries(rows.map(r => [r.k, r.k.startsWith("stat") ? JSON.parse(r.v) : r.v])) });
       }
-      if (path === "/mode") return json(200, { shared: await strict(env, "shared") !== "off", admin: !!env.ADMIN_PASSWORD });
-      if (/^\/(login|key|logout|admin\/\w+)$/.test(path)) return await users(req, env, path);
+      if (path === "/mode") return json(200, { shared: await strict(env, "shared") !== "off", admin: !!env.ADMIN_PASSWORD, reg: await regOn(env) });
+      if (/^\/(login|key|logout|register|wait|cancel|admin\/\w+)$/.test(path)) return await users(req, env, path);
       return json(404, "{}");
     } catch (e) { if (e instanceof Stop) return json(e.status, { error: e.message }); console.log("Ошибка: " + e.message); return json(500, { error: "Сервер не ответил, попробуй ещё раз." }); }
   },
