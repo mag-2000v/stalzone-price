@@ -42,9 +42,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   else {
     // Не выключен ли общий вход в приложении администратора. Если сервер не ответил, оставляем как в прошлый раз.
     if (process.env.LIVE_URL && folk) {
-      const base = new URL("/mode", process.env.LIVE_URL); let ok = false;
+      const base = new URL("/mode", process.env.LIVE_URL); let ok = false, was = false;
       for (let i = 0; i < 3 && !ok; i++) try { const r = await fetch(base, { signal: AbortSignal.timeout(10000) }); if (r.ok) { common = (await r.json()).shared !== false; ok = true; } } catch { /* попробуем ещё раз */ }
-      if (!ok && process.env.PREV_URL) try { const t = await (await fetch(process.env.PREV_URL.replace("prices.json", "fast.json"))).text(); if (isSealed(t)) common = !!JSON.parse(t).k; } catch { /* останется общий вход */ }
+      if (!ok && process.env.PREV_URL) try { const t = await (await fetch(process.env.PREV_URL.replace("prices.json", "fast.json"))).text(); if (isSealed(t)) { common = !!JSON.parse(t).k; was = true; } } catch { /* ниже */ }
+      // Не знаем, выключен ли общий вход: не публикуем, чтобы случайно его не вернуть. Старый сайт остаётся на месте.
+      if (!ok && !was) throw new Error("Не удалось узнать, включён ли общий вход.");
     }
     if ([...pass].length < 8) console.log("::warning::Пароль короче 8 символов, его легко подобрать. Лучше взять длиннее.");
     for (const f of ["prices.json", "fast.json", "hist.json", "mods.json"]) await writeFile(`${dir}/${f}`, seal(await readFile(`${dir}/${f}`, "utf8")));

@@ -2,7 +2,7 @@
 const QN=["Обычное","Необычное","Особое","Редкое","Исключительное","Легендарное"],QC=["#c3cde6","#5fbf74","#2b74ee","#dc92f7","#ec4a40","#f0c04a"];
 const ICON="https://raw.githubusercontent.com/EXBO-Studio/stalzone-database/main/global";
 const $=i=>document.getElementById(i),main=$("main"),dlg=$("dlg");
-const esc=s=>String(s).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");
+const esc=s=>String(s).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/'/g,"&#39;");
 const nf=(n,d=0)=>n.toLocaleString("ru-RU",{maximumFractionDigits:d});
 const f=n=>nf(Math.round(n))+" ₽";
 const sh=n=>{const a=Math.abs(n);return a>=999500?nf(n/1e6,a>=1e8?0:2)+" млн":a>=1e4?nf(Math.round(n/1e3))+" тыс.":nf(Math.round(n))};
@@ -30,7 +30,7 @@ async function unlock(t,k=key){
   return new Response(new Blob([await unbox(f,j.d)]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
 }
 const pass=()=>!key?"":key.s?"s:"+key.s:key.t; // пропуск к живым лотам
-function lose(m){key=null;try{localStorage.removeItem("sz-key")}catch{}gate(m).then(()=>refresh())}
+function lose(m){key=null;try{localStorage.removeItem("sz-key")}catch{}window.caches?.delete("sz-data").catch(()=>{});gate(m).then(()=>refresh())}
 async function derive(n,p){
   const tidy=x=>x.trim().normalize("NFKC"),salt="stalzone-price mag-2000v"+(n?" "+tidy(n).toLowerCase():"");
   const raw=await crypto.subtle.importKey("raw",enc(tidy(p)),"PBKDF2",false,["deriveBits"]);
@@ -118,8 +118,8 @@ function chart(el,S,pct){
 // ---------- разделы ----------
 const img=d=>`<img class="i" loading="lazy" alt="" src="ic/${esc(d.id)}.webp" data-i="${esc(d.i)}">`;
 const link=(d,k)=>`data-open="${esc(d.id+(k?"/"+k:""))}"`;
-const chips=(name,list,cur)=>`<div class="chips" role="group" aria-label="${name}">${list.map(([v,t,x])=>`<button data-chip="${esc(v)}" aria-pressed="${String(v)===String(cur)}" ${x||""}>${t}</button>`).join("")}</div>`;
-const opts=(list,cur)=>list.map(([v,t])=>`<option value="${esc(v)}"${String(v)===String(cur)?" selected":""}>${t}</option>`).join("");
+const chips=(name,list,cur)=>`<div class="chips" role="group" aria-label="${name}">${list.map(([v,t,x])=>`<button data-chip="${esc(v)}" aria-pressed="${String(v)===String(cur)}" ${x||""}>${esc(t)}</button>`).join("")}</div>`;
+const opts=(list,cur)=>list.map(([v,t])=>`<option value="${esc(v)}"${String(v)===String(cur)?" selected":""}>${esc(t)}</option>`).join("");
 const ORDER=["Артефакты","Модули","Заточка артефактов","Оружие","Броня","Обвесы"],rankK=k=>ORDER.indexOf(k)<0?99:ORDER.indexOf(k);
 const cats=(L=D)=>["Все",...[...new Set(L.map(d=>d.k))].sort((a,b)=>rankK(a)-rankK(b)||a.localeCompare(b,"ru"))];
 const moreBtn=(n,lim)=>n>lim?`<button class="more" data-more>Показать ещё</button>`:"";
@@ -139,7 +139,7 @@ ${chips("Категория",[...cats([...D,...X]).map(k=>[k,k]),["fav","Изб�
   list(){const s=st.price,q=low(s.q.trim()),P=d=>d.w?Math.max(0,...Object.values(d.w).filter(v=>v.n>=3||v.e).map(v=>v.p)):d.p,Vv=d=>d.w&&d.sum?d.sum/(d.s||14):d.v||0,C=d=>d.w?chg(d,d.w[d.top]||{}):chg(d,d);
     const O={a:(a,b)=>a.z.localeCompare(b.z,"ru"),p:(a,b)=>P(b)-P(a),v:(a,b)=>Vv(b)-Vv(a),c:(a,b)=>(C(b)??-1e9)-(C(a)??-1e9),d:(a,b)=>(C(a)??1e9)-(C(b)??1e9)};
     const fit=d=>(s.k==="Все"||(s.k==="fav"?fav.has(d.id):d.k===s.k))&&d.z.includes(q),R=D.filter(fit).sort(O[s.s]),Z=X.filter(fit).sort(O.a);
-    const open=q||s.all||s.k==="fav"||!R.length,rest=Z.length?open?`<h2 class="sub">Без цены: ${nf(Z.length)}</h2><p class="m">Эти предметы есть в игре, но цен на них у сайта пока нет. Часть из них на аукционе могут и не продавать.</p>`+Z.slice(0,s.lim).map(d=>`<button class="row" ${link(d)}>${img(d)}<b>${esc(d.ru)}</b><span class="r m">цены нет</span><span class="m">${d.k}</span></button>`).join("")+(Z.length>s.lim?`<button class="more" data-more>Показать ещё</button>`:""):`<button class="more" data-all>Показать предметы без цены: ${nf(Z.length)}</button>`:"";
+    const open=q||s.all||s.k==="fav"||!R.length,rest=Z.length?open?`<h2 class="sub">Без цены: ${nf(Z.length)}</h2><p class="m">Эти предметы есть в игре, но цен на них у сайта пока нет. Часть из них на аукционе могут и не продавать.</p>`+Z.slice(0,s.lim).map(d=>`<button class="row" ${link(d)}>${img(d)}<b>${esc(d.ru)}</b><span class="r m">цены нет</span><span class="m">${esc(d.k)}</span></button>`).join("")+(Z.length>s.lim?`<button class="more" data-more>Показать ещё</button>`:""):`<button class="more" data-all>Показать предметы без цены: ${nf(Z.length)}</button>`:"";
     if(!R.length&&Z.length)return rest;
     if(!R.length)return s.k==="fav"&&!q?`<div class="empty"><p>Здесь будут предметы, за которыми ты следишь. Открой любой предмет и нажми на звезду.</p></div>`:`<div class="empty"><p>Ничего не найдено. Попробуй часть названия или категорию «Все».</p></div>`;
     return`<p class="m">С ценой: ${nf(R.length)}${Z.length?", без цены: "+nf(Z.length):""}</p>`+R.slice(0,s.lim).map(d=>{const c=C(d),sv=mixed(d)&&!d.w?"≈"+f(d.p):d.w?"от "+sh(Math.min(...Object.values(d.w).filter(v=>!v.lot).map(v=>v.p),Infinity)===Infinity?0:Math.min(...Object.values(d.w).filter(v=>!v.lot).map(v=>v.p)))+" ₽":d.p?f(d.p):"нет продаж";
@@ -272,7 +272,7 @@ const list=()=>{if(V[sec]?.list)$("out").innerHTML=V[sec].list()};
 function section(s,force){
   if(s===sec&&!force)return;const y=s!==sec;if(y)V[sec]?.stop?.();sec=s;const own=document.querySelector(`nav a[data-s="${s}"]`);
   document.querySelectorAll("nav a").forEach(a=>{a===own?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current");a.classList.toggle("on",a.dataset.s==="more"&&(!own||own.classList.contains("wide")))});
-  if(!V[s]){main.innerHTML='<div class="empty"><p>Открываю…</p></div>';scrollTo(0,0);lazy(LAZY[s]).then(()=>sec===s&&section(s,true),()=>{if(sec===s)main.innerHTML='<div class="empty"><p>Раздел не загрузился. Проверь интернет.</p><button class="go" onclick="location.reload()">Загрузить снова</button></div>'});return}
+  if(!V[s]){main.innerHTML='<div class="empty"><p>Открываю…</p></div>';scrollTo(0,0);lazy(LAZY[s]).then(()=>sec===s&&section(s,true),()=>{if(sec===s)main.innerHTML='<div class="empty"><p>Раздел не загрузился. Проверь интернет.</p><button class="go" data-again>Загрузить снова</button></div>'});return}
   main.innerHTML=V[s].shell();list();V[s].start?.();if(y)scrollTo(0,0);banner();getLive();
 }
 
@@ -313,7 +313,7 @@ function route(){const[a,b,c]=location.hash.replace(/^#\/?/,"").split("/");if(a=
 addEventListener("hashchange",route);
 // Нет маленькой иконки (новый предмет): берём большую из базы EXBO.
 document.addEventListener("error",e=>{const t=e.target;if(!t.classList?.contains("i"))return;const i=t.dataset.i;delete t.dataset.i;t.dataset.s??=t.getAttribute("src");if(i&&!i.includes("/x/"))t.src=ICON+i;else t.removeAttribute("src")},true);
-document.addEventListener("click",x=>{const o=x.target.closest("[data-open]");if(o){from=!dlg.open;location.hash="#/item/"+o.dataset.open}});
+document.addEventListener("click",x=>{if(x.target.closest("[data-again]"))return location.reload();const o=x.target.closest("[data-open]");if(o){from=!dlg.open;location.hash="#/item/"+o.dataset.open}});
 // Разделы из отдельных файлов обрабатывают свои нажатия сами.
 for(const t of["click","input","change","submit"])main.addEventListener(t,x=>V[sec]?.on?.(x));
 main.addEventListener("click",x=>{const b=x.target.closest("button");if(!b||V[sec]?.on)return;const s=st[sec];
@@ -424,7 +424,7 @@ async function refresh(url){
     if(!info.updated||u>info.updated||(url&&t!==light)){const again=!!info.updated&&!url;light=t;show(t);keep("fast.json",raw);more().catch(console.error);
       if(again){flash($("ta"));$("say").textContent="Цены обновились.";if(M)getJ("mods.json?t="+encodeURIComponent(u)).then(m=>{if(m.base&&m.updated!==M.updated){M=m;repaint(2)}}).catch(()=>{})}}
     else head()}
-  catch(e){if(e.shut){await gate(e.message);return refresh(url)}if(info.updated)return head();$("ta").hidden=true;$("tn").textContent="Цены не загрузились.";main.innerHTML=`<div class="empty"><p>Не удалось загрузить цены. Проверь интернет и попробуй ещё раз.</p><button class="go" onclick="location.reload()">Загрузить снова</button></div>`;console.error(e)}}
+  catch(e){if(e.shut){await gate(e.message);return refresh(url)}if(info.updated)return head();$("ta").hidden=true;$("tn").textContent="Цены не загрузились.";main.innerHTML=`<div class="empty"><p>Не удалось загрузить цены. Проверь интернет и попробуй ещё раз.</p><button class="go" data-again>Загрузить снова</button></div>`;console.error(e)}}
 // Раз в минуту спрашиваем крошечный ver.json: u время последнего сбора цен, s версия самого сайта.
 const SITE=document.querySelector('meta[name="site"]')?.content||"",SW=navigator.serviceWorker;let verAt=0,swapOn=false;
 const ses={get(k){try{return JSON.parse(sessionStorage.getItem("sz-"+k))}catch{}},set(k,v){try{sessionStorage.setItem("sz-"+k,JSON.stringify(v));return true}catch{return false}}};
