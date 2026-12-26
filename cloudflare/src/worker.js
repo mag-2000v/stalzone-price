@@ -1,0 +1,60 @@
+// Точка входа воркера: расписание, живые лоты, лоты одного предмета для раздела «Аукцион» и вход пользователей.
+import { update, startRobot } from "./index.js";
+import { users, session, blockedIp, robotPass, Stop } from "./users.js";
+
+const json = (status, body, h = {}) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", ...h } });
+const sha = async t => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, "0")).join("");
+const row = (env, k) => env.DB.prepare("SELECT v FROM live WHERE k = ?").bind(k).first("v").catch(() => null);
+const put = (env, k, v) => env.DB.prepare("INSERT INTO live (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v").bind(k, v).run();
+
+// Пропуск приходит в теле POST: "s:<сессия>" у пользователя со своим ником или хеш общего входа. Пока пароля на сайте нет, пускаем всех.
+async function enter(env, req, pass, lock, shared) {
+  if (!lock) return;
+  if (pass.startsWith("s:")) return void await session(env, req, pass.slice(2));
+  if (pass.startsWith("r:")) { if (await robotPass(env, pass)) return; throw new Stop(401, "Нужен пароль"); }
+  if (!pass || await sha(pass) !== lock) throw new Stop(401, "Нужен пароль");
+  if (shared === "off") throw new Stop(403, "Общий вход выключен. Войди под своим ником.");
+  if (await blockedIp(env, req)) throw new Stop(403, "Доступ закрыт владельцем сайта.");
+}
+
+// Лоты одного предмета по запросу. Лимит игры общий с ценами, поэтому ответ живёт 45 секунд и не больше 8 новых запросов в минуту на всех.
+const FRESH = 45e3, PER_MIN = 8;
+async function item(env, req) {
+  let j; try { j = JSON.parse((await req.text()).slice(0, 500)); } catch { throw new Stop(400, "Плохой запрос"); }
+  const id = String(j.id || ""), sort = j.sort === "time_left" ? "time_left" : "buyout_price"; if (!/^[a-z0-9]{3,8}$/.test(id)) throw new Stop(400, "Нет такого предмета");
+  await enter(env, req, String(j.t || ""), await row(env, "lock"), await row(env, "shared"));
+  const k = `item:${id}:${sort}`, old = await row(env, k), prev = old && JSON.parse(old), now = Date.now();
+  if (prev && now - prev.at < FRESH) return json(200, old);
+  const m = Math.floor(now / 6e4), rate = JSON.parse(await row(env, "rate") || "[0,0]"), n = rate[0] === m ? rate[1] : 0;
+  if (n >= PER_MIN) { if (prev) return json(200, { ...prev, wait: 1 }); throw new Stop(429, `Сейчас смотрят много лотов. Попробуй через ${60 - Math.floor(now / 1e3) % 60} с.`); }
+  await put(env, "rate", JSON.stringify([m, n + 1]));
+  let r; try { r = await fetch(`${env.API_URL}/${env.REGION}/auction/${id}/lots?additional=true&limit=100&offset=0&order=asc&sort=${sort}`, { headers: { "Client-Id": env.STALZONE_CLIENT_ID, "Client-Secret": env.STALZONE_CLIENT_SECRET }, signal: AbortSignal.timeout(25000) }); } catch { r = null; }
+  if (!r?.ok) { await r?.body?.cancel(); if (prev) return json(200, { ...prev, wait: 1 }); throw new Stop(503, "Сервер игры не ответил. Попробуй ещё раз через минуту."); }
+  const d = await r.json(), v = JSON.stringify({ at: Date.now(), id, sort, total: d.total ?? (d.lots || []).length, lots: (d.lots || []).map(x => [x.buyoutPrice || 0, x.currentPrice || x.startPrice || 0, x.amount || 1, Date.parse(x.endTime) || 0, x.additional?.qlt ?? 0, x.additional?.ptn ?? 0]) });
+  await put(env, k, v); return json(200, v);
+}
+
+export default {
+  async scheduled(event, env, ctx) { ctx.waitUntil(startRobot(env, new Date(event.scheduledTime))); console.log(await update(env)); },
+  async fetch(req, env) {
+    if (!["GET", "HEAD", "POST"].includes(req.method)) return new Response(null, { status: 405, headers: { Allow: "GET, HEAD, POST" } });
+    const url = new URL(req.url), path = url.pathname; if (+env.PART) return json(404, "{}");
+    try {
+      // /all отдаёт части всех воркеров. В t перечислены времена частей, которые у страницы уже есть, их не повторяем.
+      // Строки из базы склеиваем как есть: разбирать JSON дорого для бесплатного лимита процессора.
+      if (path === "/all") {
+        const have = new Set((url.searchParams.get("t") || "").split(",")), all = await env.DB.prepare("SELECT k, v FROM live WHERE k LIKE 'live%' OR k IN ('lock', 'shared') ORDER BY k").all().then(r => r.results, () => []), get = k => all.find(r => r.k === k)?.v;
+        await enter(env, req, req.method === "POST" ? (await req.text()).slice(0, 100) : "", get("lock"), get("shared"));
+        return json(200, `{"parts":[${all.filter(r => r.k.startsWith("live")).map(r => r.v).filter(v => !have.has(v.slice(12, 36))).join()}]}`, { "Cache-Control": "public, max-age=5" });
+      }
+      if (path === "/item" && req.method === "POST") return await item(env, req);
+      if (path === "/status") {
+        const rows = await env.DB.prepare("SELECT k, CASE WHEN k LIKE 'live%' THEN substr(v, 13, 24) ELSE v END AS v FROM live WHERE k LIKE 'live%' OR k LIKE 'stat%' ORDER BY k").all().then(r => r.results, () => []);
+        return json(200, { now: new Date().toISOString(), ...Object.fromEntries(rows.map(r => [r.k, r.k.startsWith("stat") ? JSON.parse(r.v) : r.v])) });
+      }
+      if (path === "/mode") return json(200, { shared: await row(env, "shared") !== "off" });
+      if (/^\/(login|key|logout|admin\/\w+)$/.test(path)) return await users(req, env, path);
+      return json(404, "{}");
+    } catch (e) { if (e instanceof Stop) return json(e.status, { error: e.message }); console.log("Ошибка: " + e.message); return json(500, { error: "Сервер не ответил, попробуй ещё раз." }); }
+  },
+};

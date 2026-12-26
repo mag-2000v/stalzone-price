@@ -41,8 +41,9 @@ jobs:
           STALZONE_CLIENT_ID: ${{ secrets.STALZONE_CLIENT_ID }}
           STALZONE_CLIENT_SECRET: ${{ secrets.STALZONE_CLIENT_SECRET }}
           GH_TOKEN: ${{ secrets.ROBOT_TOKEN }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
         run: |
-          node -e 'const o={};for(const k of ["STALZONE_CLIENT_ID","STALZONE_CLIENT_SECRET","GH_TOKEN"])if(process.env[k])o[k]=process.env[k];process.stdout.write(JSON.stringify(o))' | npx wrangler secret bulk
+          node -e 'const o={};for(const k of ["STALZONE_CLIENT_ID","STALZONE_CLIENT_SECRET","GH_TOKEN","ADMIN_PASSWORD"])if(process.env[k])o[k]=process.env[k];process.stdout.write(JSON.stringify(o))' | npx wrangler secret bulk
           for n in 1 2 3 4; do
             node -e 'const o={};for(const k of ["STALZONE_CLIENT_ID","STALZONE_CLIENT_SECRET"])if(process.env[k])o[k]=process.env[k];process.stdout.write(JSON.stringify(o))' | npx wrangler secret bulk --name "stalzone-live-$n"
           done

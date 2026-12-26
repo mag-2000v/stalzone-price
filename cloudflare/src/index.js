@@ -128,35 +128,3 @@ export async function startRobot(env, at) {
     return r.ok;
   } catch (e) { console.log("Полный сбор цен: не запустился, " + e.name); return false; }
 }
-
-// Если на сайте включён пароль, лоты отдаём только тому, кто прислал пропуск. Он приходит в теле POST, а не в адресе.
-async function allowed(lock, req) {
-  if (!lock) return true;
-  if (req.method !== "POST") return false;
-  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode((await req.text()).slice(0, 100)));
-  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("") === lock;
-}
-
-export default {
-  async scheduled(event, env, ctx) { ctx.waitUntil(startRobot(env, new Date(event.scheduledTime))); console.log(await update(env)); },
-  async fetch(req, env) {
-    const h = { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=20" };
-    if (!["GET", "HEAD", "POST"].includes(req.method)) return new Response(null, { status: 405, headers: { Allow: "GET, HEAD, POST" } });
-    const url = new URL(req.url), no = () => new Response('{"error":"Нужен пароль"}', { status: 401, headers: { ...h, "Cache-Control": "no-store" } });
-    // /all отдаёт части всех воркеров. В t перечислены времена частей, которые у страницы уже есть, их не повторяем.
-    // Строки из базы склеиваем как есть: разбирать JSON дорого для бесплатного лимита процессора.
-    if (url.pathname === "/all") {
-      const have = new Set((url.searchParams.get("t") || "").split(",")), all = await env.DB.prepare("SELECT k, v FROM live WHERE k LIKE 'live%' OR k = 'lock' ORDER BY k").all().then(r => r.results, () => []), rows = all.filter(r => r.k !== "lock");
-      if (!await allowed(all.find(r => r.k === "lock")?.v, req)) return no();
-      return new Response(`{"parts":[${rows.map(r => r.v).filter(v => !have.has(v.slice(12, 36))).join()}]}`, { headers: { ...h, "Cache-Control": "public, max-age=5" } });
-    }
-    if (url.pathname === "/status") {
-      const rows = await env.DB.prepare("SELECT k, CASE WHEN k LIKE 'live%' THEN substr(v, 13, 24) ELSE v END AS v FROM live WHERE k LIKE 'live%' OR k LIKE 'stat%' ORDER BY k").all().then(r => r.results, () => []);
-      return new Response(JSON.stringify({ now: new Date().toISOString(), ...Object.fromEntries(rows.map(r => [r.k, r.k.startsWith("stat") ? JSON.parse(r.v) : r.v])) }), { headers: { ...h, "Cache-Control": "no-store" } });
-    }
-    if (url.pathname !== "/" || +env.PART) return new Response("{}", { status: 404, headers: h });
-    const v = await env.DB.prepare(READ).bind("live").first("v").catch(() => null); // до первого запуска таблицы ещё нет
-    if (v && !await allowed(await env.DB.prepare(READ).bind("lock").first("v"), req)) return no();
-    return new Response(v || '{"items":{}}', { headers: h });
-  },
-};
