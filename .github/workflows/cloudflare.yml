@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["cloudflare/**", ".github/workflows/cloudflare.yml", "scripts/cloudflare.mjs"]
+    paths: ["cloudflare/**", "admin/**", ".github/workflows/cloudflare.yml", "scripts/cloudflare.mjs"]
 permissions:
   contents: read
 concurrency:
@@ -34,6 +34,13 @@ jobs:
           npm ci --no-audit --no-fund
           npx wrangler deploy
           for n in 1 2 3 4; do npx wrangler deploy --name "stalzone-live-$n" --var "PART:$n"; done
+      - if: steps.prep.outputs.ready == '1'
+        name: Выложить приложение «Доступы»
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ steps.prep.outputs.account }}
+        run: |
+          mkdir -p ../admin/public/fonts && cp ../site/fonts/tektur-latin.woff2 ../site/fonts/tektur-cyrillic.woff2 ../site/fonts/golos-latin.woff2 ../site/fonts/golos-cyrillic.woff2 ../admin/public/fonts/
+          npx wrangler deploy --config ../admin/wrangler.jsonc
       - if: steps.prep.outputs.ready == '1'
         name: Передать ключи воркерам
         env:

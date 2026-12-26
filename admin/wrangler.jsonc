@@ -1,0 +1,8 @@
+// Приложение владельца «Доступы»: только статические файлы, отдельный адрес. Запросы к файлам у Cloudflare бесплатны и в дневной лимит не входят.
+{
+  "name": "stalzone-admin",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./public" }
+}

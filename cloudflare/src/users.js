@@ -130,7 +130,8 @@ const ADMIN = {
 
 // Все запросы: POST с JSON в теле. Ничего секретного в адрес не пишем.
 export async function users(req, env, path) {
-  const site = env.SITE_ORIGIN, o = req.headers.get("origin"), h = { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": site, "Cache-Control": "no-store", Vary: "Origin" };
+  // Управление пользователями доступно только из приложения «Доступы», у него свой адрес. Сайту с ценами эта часть закрыта.
+  const site = path.startsWith("/admin/") ? env.ADMIN_ORIGIN : env.SITE_ORIGIN, o = req.headers.get("origin"), h = { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": site, "Cache-Control": "no-store", Vary: "Origin" };
   const out = (status, body) => new Response(JSON.stringify(body), { status, headers: h });
   if (req.method !== "POST") return out(405, { error: "Нужен POST" }); if (o !== site) return out(403, { error: "Чужой сайт" });
   try {

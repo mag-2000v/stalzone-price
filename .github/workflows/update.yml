@@ -10,7 +10,7 @@ on:
         default: false
   push:
     branches: [main]
-    paths-ignore: ["cloudflare/**", "desktop/**", "**.md", "scripts/cloudflare.mjs", ".github/workflows/cloudflare.yml", ".github/workflows/desktop.yml"]
+    paths-ignore: ["cloudflare/**", "admin/**", "desktop/**", "**.md", "scripts/cloudflare.mjs", ".github/workflows/cloudflare.yml", ".github/workflows/desktop.yml"]
 permissions:
   contents: read
   pages: write

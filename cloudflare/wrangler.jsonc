@@ -12,6 +12,7 @@
     "GH_REPO": "mag-2000v/stalzone-price",
     "API_URL": "https://eapi.stalzone.com",
     "SITE_ORIGIN": "https://mag-2000v.github.io",
+    "ADMIN_ORIGIN": "https://stalzone-admin.mag2000v.workers.dev",
     "WATCH_URL": "https://mag-2000v.github.io/stalzone-price/watch.json"
   }
 }

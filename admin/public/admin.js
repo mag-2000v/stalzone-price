@@ -1,7 +1,7 @@
 "use strict";
 if(window.top!==window.self){document.body.textContent="";throw new Error("Приложение нельзя встраивать в чужую страницу")}
 // Приложение владельца: кто может заходить на сайт с ценами. Все проверки делает сервер, здесь только экран.
-const LIVE=document.querySelector('meta[name="live"]').content,SITE=new URL("../",location).href,$=i=>document.getElementById(i),m=$("m"),dg=$("d");
+const LIVE=document.querySelector('meta[name="live"]').content,SITE=document.querySelector('meta[name="site"]').content,$=i=>document.getElementById(i),m=$("m"),dg=$("d");
 const esc=s=>String(s??"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/'/g,"&#39;");
 let a="",S=null,q="",shown=new Set,opened=new Set,tt=0;try{a=localStorage.getItem("sz-admin")||""}catch{}
 const say=t=>{$("t").textContent=t;$("t").hidden=false;clearTimeout(tt);tt=setTimeout(()=>$("t").hidden=true,3500)};
@@ -11,9 +11,11 @@ async function api(path,body={}){
   let r;try{r=await fetch(LIVE+"admin/"+path,{method:"POST",body:JSON.stringify(path==="login"?body:{a,...body}),referrerPolicy:"no-referrer"})}catch{throw new Error("Нет связи с сервером. Проверь интернет.")}
   const j=await r.json().catch(()=>({}));if(r.ok)return j;if(r.status===401&&path!=="login"){forget();login(j.error)}throw Object.assign(new Error(j.error||"Сервер не ответил."),{setup:j.setup,old:r.status===404})}
 const forget=()=>{a="";S=null;shown.clear();opened.clear();try{localStorage.removeItem("sz-admin")}catch{}};
-const setup=()=>{m.innerHTML=`<div class="info"><h1>Остался один шаг</h1><p class="gap">Придумай пароль администратора и добавь его в GitHub. Кроме тебя его никто не увидит.</p><ol><li>Открой <a href="https://github.com/mag-2000v/stalzone-price/settings/secrets/actions/new" target="_blank" rel="noopener">страницу нового секрета</a>. Если там 404, нажми sign in и войди в свой аккаунт GitHub.</li><li>В поле Name впиши <code>ADMIN_PASSWORD</code></li><li>В поле Secret впиши пароль, лучше от 12 символов и не такой, как у прайса.</li><li>Нажми Add secret и подожди до 40 минут, сервер подхватит его сам.</li></ol><p class="m">Не хочешь ждать: открой <a href="https://github.com/mag-2000v/stalzone-price/actions/workflows/cloudflare.yml" target="_blank" rel="noopener">«Выложить на Cloudflare»</a> и нажми Run workflow.</p></div>`};
+// Пока пароль не дошёл до сервера, сами проверяем раз в 15 секунд и открываем вход, как только он появится.
+let waiting=0;const mode=()=>fetch(LIVE+"mode",{referrerPolicy:"no-referrer"}).then(r=>r.json());
+const setup=()=>{clearInterval(waiting);waiting=setInterval(()=>document.hidden||mode().then(j=>{if(j.admin){clearInterval(waiting);login()}}).catch(()=>{}),15e3);m.innerHTML=`<div class="info"><h1>Остался один шаг</h1><p class="gap">Придумай пароль администратора и добавь его в GitHub. Кроме тебя его никто не увидит.</p><ol><li>Открой <a href="https://github.com/mag-2000v/stalzone-price/settings/secrets/actions/new" target="_blank" rel="noopener">страницу нового секрета</a>. Если там 404, нажми sign in и войди в свой аккаунт GitHub.</li><li>В поле Name впиши <code>ADMIN_PASSWORD</code></li><li>В поле Secret впиши пароль, лучше от 12 символов и не такой, как у прайса.</li><li>Нажми Add secret и подожди до 40 минут. Этот экран сам сменится на вход.</li></ol><p class="m">Не хочешь ждать: открой <a href="https://github.com/mag-2000v/stalzone-price/actions/workflows/cloudflare.yml" target="_blank" rel="noopener">«Выложить на Cloudflare»</a> и нажми Run workflow.</p></div>`};
 function login(msg=""){
-  if(!msg)fetch(LIVE+"mode",{referrerPolicy:"no-referrer"}).then(r=>r.json()).then(j=>{if(j.admin===false&&!a)setup()}).catch(()=>{});
+  if(!msg)mode().then(j=>{if(j.admin===false&&!a)setup()}).catch(()=>{});
   $("re").hidden=true;m.innerHTML=`<form id="f"><h1>Вход владельца</h1><p class="m">Это отдельный пароль администратора, не пароль от прайса.</p><input type="text" name="username" autocomplete="username" value="Владелец прайса" hidden><label>Пароль администратора<input id="p" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required></label><p class="d" id="e" role="alert">${esc(msg)}</p><button class="go">Войти</button></form>`;
   $("f").onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector("button");if(b.disabled)return;b.disabled=true;b.textContent="Проверяю…";
     try{a=(await api("login",{p:$("p").value})).a;try{localStorage.setItem("sz-admin",a)}catch{}await load()}
@@ -59,3 +61,8 @@ $("re").onclick=()=>act(async()=>{},"Обновлено.");
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&S&&!dg.open&&!m.contains(document.activeElement))load().catch(()=>{})});
 if(a)load().catch(x=>{if(a){m.innerHTML=`<div class="info"><p>${esc(x.message)}</p><button class="go" id="ag">Попробовать ещё раз</button></div>`;$("ag").onclick=()=>location.reload()}});else login();
 navigator.serviceWorker?.register("sw.js").catch(()=>{});
+// Установка отдельным приложением.
+let inst=null;const inApp=()=>matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+function offer(){const b=$("ins");b.hidden=inApp();if(b.hidden)return;b.innerHTML=`<div class="info">${inst?`<p>Поставь «Доступы» отдельным приложением со своей иконкой.</p><button class="go" id="ib">Установить</button>`:/iPhone|iPad/.test(navigator.userAgent)?`<p>Чтобы поставить на iPhone: открой страницу в Safari, нажми «Поделиться», потом «На экран „Домой“».</p>`:`<p>Чтобы поставить отдельным приложением: открой эту страницу в Chrome, нажми ⋮ справа сверху и выбери «Установить приложение» или «Добавить на главный экран».</p>`}</div>`;
+  if(inst)$("ib").onclick=async()=>{const x=inst;inst=null;x.prompt();await x.userChoice;offer()}}
+addEventListener("beforeinstallprompt",e=>{e.preventDefault();inst=e;offer()});addEventListener("appinstalled",()=>{inst=null;$("ins").hidden=true;say("Готово, иконка «Доступы» на главном экране.")});offer();
