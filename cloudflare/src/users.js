@@ -2,17 +2,19 @@
 // Пароль, который выдал администратор, лежит в базе зашифрованным, и он может его посмотреть.
 // Пароль, который человек придумал сам при заявке, на сервер не попадает: приходит и хранится только хеш, его не видит никто.
 // Ключи берутся из STALZONE_CLIENT_SECRET: он есть и здесь, и у робота на GitHub, поэтому новых секретов не нужно.
+import { subscribe } from "./alarm.js";
+import { player, clans } from "./folk.js";
 const SALT = "stalzone-price mag-2000v", MIN = 6e4, DAY = 864e5;
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = a => btoa(String.fromCharCode(...new Uint8Array(a))), bytes = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
 const hex = a => [...new Uint8Array(a)].map(b => b.toString(16).padStart(2, "0")).join("");
-const sha = async t => hex(await crypto.subtle.digest("SHA-256", enc.encode(t)));
+export const sha = async t => hex(await crypto.subtle.digest("SHA-256", enc.encode(t)));
 const subs = {};
 const sub = (env, info) => subs[info] ??= (async () => new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: enc.encode(SALT), info: enc.encode(info) }, await crypto.subtle.importKey("raw", enc.encode(env.STALZONE_CLIENT_SECRET), "HKDF", false, ["deriveBits"]), 256)))();
 // Ключ к ценам одного выпуска. Тот же расчёт в scripts/lock.mjs.
 export async function priceKey(env, e) { const k = await crypto.subtle.importKey("raw", await sub(env, "users"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]); return b64(await crypto.subtle.sign("HMAC", k, enc.encode(String(e)))); }
-async function box(env, text) { const iv = crypto.getRandomValues(new Uint8Array(12)), k = await crypto.subtle.importKey("raw", await sub(env, "passwords"), "AES-GCM", false, ["encrypt"]); const c = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, enc.encode(text))), o = new Uint8Array(12 + c.length); o.set(iv); o.set(c, 12); return b64(o); }
-async function unbox(env, t) { try { const b = bytes(t), k = await crypto.subtle.importKey("raw", await sub(env, "passwords"), "AES-GCM", false, ["decrypt"]); return dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.subarray(0, 12) }, k, b.subarray(12))); } catch { return ""; } }
+export async function box(env, text) { const iv = crypto.getRandomValues(new Uint8Array(12)), k = await crypto.subtle.importKey("raw", await sub(env, "passwords"), "AES-GCM", false, ["encrypt"]); const c = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, enc.encode(text))), o = new Uint8Array(12 + c.length); o.set(iv); o.set(c, 12); return b64(o); }
+export async function unbox(env, t) { try { const b = bytes(t), k = await crypto.subtle.importKey("raw", await sub(env, "passwords"), "AES-GCM", false, ["decrypt"]); return dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.subarray(0, 12) }, k, b.subarray(12))); } catch { return ""; } }
 
 const tidy = s => String(s ?? "").trim().normalize("NFKC"), low = s => tidy(s).toLowerCase();
 // Сети IPv6 выдают целыми блоками /64, поэтому баним блок, иначе бан обходится сменой адреса.
@@ -30,6 +32,7 @@ const TABLES = [
   "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, nick TEXT NOT NULL, lc TEXT NOT NULL UNIQUE, pw TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', banned INTEGER NOT NULL DEFAULT 0, made INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0, ip TEXT NOT NULL DEFAULT '', ok INTEGER NOT NULL DEFAULT 1)",
   "CREATE TABLE IF NOT EXISTS sess (h TEXT PRIMARY KEY, uid INTEGER NOT NULL, made INTEGER NOT NULL, seen INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS bans (ip TEXT PRIMARY KEY, note TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS push (id INTEGER PRIMARY KEY, uid INTEGER NOT NULL, ep TEXT NOT NULL UNIQUE, pk TEXT NOT NULL, au TEXT NOT NULL, kinds TEXT NOT NULL, quiet INTEGER NOT NULL DEFAULT 0, tz INTEGER NOT NULL DEFAULT 0, made INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS fails (ip TEXT PRIMARY KEY, n INTEGER NOT NULL, t INTEGER NOT NULL)",
 ];
 // ok = 0: заявка с сайта, которую администратор ещё не подтвердил. В старой базе этого столбца нет, добавляем.
@@ -53,7 +56,7 @@ export function parse(t) { let j; try { j = JSON.parse(t); } catch { /* ниже
 
 // Подбор пароля: после limit попыток ждём 15 минут. Попытку записываем до проверки пароля и одним запросом к базе,
 // чтобы тысяча одновременных запросов не проскочила мимо счётчика. Удачный вход счётчик обнуляет.
-async function attempt(env, key, limit) {
+export async function attempt(env, key, limit) {
   const wait = new Stop(429, "Слишком много попыток. Подожди 15 минут."), t = Date.now(), f = await one(env, "SELECT n, t FROM fails WHERE ip = ?", key); if (f && f.n >= limit && t - f.t < 15 * MIN) throw wait;
   const n = await env.DB.prepare("INSERT INTO fails (ip, n, t) VALUES (?1, 1, ?2) ON CONFLICT (ip) DO UPDATE SET n = CASE WHEN ?2 - t > 900000 THEN 1 ELSE n + 1 END, t = CASE WHEN ?2 - t > 900000 OR n < ?3 THEN ?2 ELSE t END RETURNING n").bind(key, t, limit).first("n"); if (n > limit) throw wait;
 }
@@ -61,7 +64,7 @@ const clear = (env, ...keys) => env.DB.batch(keys.map(k => env.DB.prepare("DELET
 // Раз в полчаса убираем старое: счётчики попыток (в них IP) и входы, которыми давно не пользовались.
 const IDLE = 60 * DAY, ADM = 30 * DAY;
 export async function tidyUp(env, t = Date.now()) { await open(env); await env.DB.batch([env.DB.prepare("DELETE FROM fails WHERE t < ?").bind(t - DAY), env.DB.prepare("DELETE FROM sess WHERE (uid > 0 AND seen < ?) OR (uid = 0 AND made < ?)").bind(t - IDLE, t - ADM), env.DB.prepare("DELETE FROM live WHERE k LIKE 'item:%' AND CAST(json_extract(v, '$.at') AS INTEGER) < ?").bind(t - DAY),
-  env.DB.prepare("DELETE FROM sess WHERE uid IN (SELECT id FROM users WHERE ok = 0 AND made < ?)").bind(t - 14 * DAY), env.DB.prepare("DELETE FROM users WHERE ok = 0 AND made < ?").bind(t - 14 * DAY)]); }
+  env.DB.prepare("DELETE FROM sess WHERE uid IN (SELECT id FROM users WHERE ok = 0 AND made < ?)").bind(t - 14 * DAY), env.DB.prepare("DELETE FROM users WHERE ok = 0 AND made < ?").bind(t - 14 * DAY), env.DB.prepare("DELETE FROM push WHERE uid NOT IN (SELECT id FROM users)")]); }
 async function same(a, b) { return await sha("cmp " + a) === await sha("cmp " + b); }
 const banned = async (env, ip) => !!ip && !!await one(env, "SELECT 1 AS x FROM bans WHERE ip = ?", ip);
 
@@ -215,6 +218,9 @@ export async function users(req, env, path) {
     if (path === "/wait") { const u = await session(env, req, j.s, true); if (u.ok && !u.seen) await run(env, "UPDATE users SET seen = ? WHERE id = ?", Date.now(), u.id); return out(200, u.ok ? { n: u.nick, k: await keys(env, j.e) } : { wait: true, n: u.nick }); }
     if (path === "/cancel") { const h = await sha("sess " + String(j.s)); await env.DB.batch([env.DB.prepare("DELETE FROM users WHERE ok = 0 AND id = (SELECT uid FROM sess WHERE h = ?)").bind(h), env.DB.prepare("DELETE FROM sess WHERE h = ? AND uid > 0").bind(h)]); return out(200, {}); }
     if (path === "/key") { const u = await session(env, req, j.s); return out(200, { n: u.nick, k: await keys(env, j.e) }); }
+    if (path === "/push") return out(200, await subscribe(env, await session(env, req, j.s), j));
+    if (path === "/player") return out(200, await player(env, await session(env, req, j.s), j));
+    if (path === "/clans") { await session(env, req, j.s); return new Response(await clans(env), { headers: h }); }
     if (path === "/logout") { await run(env, "DELETE FROM sess WHERE h = ? AND uid > 0", await sha("sess " + String(j.s))); return out(200, {}); }
     if (path === "/admin/login") {
       if (!env.ADMIN_PASSWORD) return out(503, { error: "Пароль администратора ещё не задан.", setup: true });

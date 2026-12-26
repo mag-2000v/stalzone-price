@@ -82,6 +82,7 @@ export async function update(env, now = Date.now()) {
   let i = 0, stop = "", chars = 0, ok = 0, start = 0, sent = 0, until = 0, limited = 0, slow = 0, left = [];
   await Promise.all(Array.from({ length: env.PARALLEL || PARALLEL }, async () => {
     while (i < list.length && !stop) {
+      if (env.HALT?.on) { stop = "Рассылаем уведомления"; break; }
       if (!pc && Math.max(until, Date.now()) - began > LAST_START) { stop = until > Date.now() ? "Лимит кончился" : "Минута кончилась"; break; }
       if (Date.now() < until) await sleep(until - Date.now());
       if (stop || i >= list.length) break;
@@ -91,7 +92,7 @@ export async function update(env, now = Date.now()) {
         const l = q.headers.get("x-ratelimit-remaining"); if (l !== null) left.push(+l);
         if (q.status === 429 && !pc && ++limited <= PARALLEL * 2) {
           until = Math.max(until, Date.now() + untilReset(q.headers.get("x-ratelimit-reset")) + 500 + Math.random() * 2500);
-          if (sent + list.length - i < MAX_SENT) list.push([id, art]);
+          if (sent + list.length - i < (env.MAX_SENT || MAX_SENT)) list.push([id, art]);
           await q.body?.cancel(); continue;
         }
         if ([401, 403, 429].includes(q.status)) { stop = "API ответил HTTP " + q.status; await q.body?.cancel(); break; }
