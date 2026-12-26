@@ -67,8 +67,11 @@ async function page(env, p) {
 // Раз в минуту одно дело: страница списка кланов, снимок для сайта или один профиль. За сутки обходит всех лидеров.
 export async function gather(env) {
   await open(env); const t = Date.now(), minute = Math.floor(t / MIN), [pg, n, snap] = await Promise.all([env.DB.prepare("SELECT p, at FROM clans WHERE d = 0 ORDER BY p").all().then(r => r.results), env.DB.prepare("SELECT v FROM live WHERE k = 'clanpages'").first("v"), env.DB.prepare("SELECT CAST(substr(v, 7, 13) AS INTEGER) AS t FROM live WHERE k = 'folk'").first("t")]);
-  if (t - (snap || 0) > 30 * MIN && pg.length) { await snapshot(env); if (minute % 1440 < 30) await env.DB.batch([env.DB.prepare("DELETE FROM clans WHERE d > 0 AND d < ?").bind(today() - 35), env.DB.prepare("DELETE FROM phist WHERE d < ?").bind(today() - 60)]); }
-  for (let p = 0; p < Math.max(1, +n || 1); p++) { const x = pg.find(y => y.p === p); if (!x || t - x.at > 3 * HOUR) return page(env, p); }
+  const all = pg.length >= (+n || 1), stale = p => { const x = pg.find(y => y.p === p); return !x || t - x.at > 3 * HOUR; };
+  let old = -1; for (let p = 0; p < Math.max(1, +n || 1); p++) if (stale(p)) { old = p; break; }
+  // Снимок раз в 30 минут и сразу после того, как обновились все страницы кланов.
+  if (all && pg.length && (t - (snap || 0) > 30 * MIN || old < 0 && (snap || 0) < Math.max(...pg.map(y => y.at)))) { await snapshot(env); if (minute % 1440 < 30) await env.DB.batch([env.DB.prepare("DELETE FROM clans WHERE d > 0 AND d < ?").bind(today() - 35), env.DB.prepare("DELETE FROM phist WHERE d < ?").bind(today() - 60)]); }
+  if (old >= 0) return page(env, old);
   // Сначала те, кого искали за последний месяц, потом лидеры, у которых профиля ещё нет, потом самые старые записи.
   const x = await env.DB.prepare("SELECT lc, nick FROM players WHERE at < ? ORDER BY (asked > ?) DESC, at LIMIT 1").bind(t - 20 * HOUR, t - 30 * DAY).first(); if (!x) return "Профили свежие";
   const r = await ask(env, `character/by-name/${encodeURIComponent(x.nick)}/profile`, 40000);

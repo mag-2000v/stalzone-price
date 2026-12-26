@@ -62,7 +62,7 @@ export default {
       if (path === "/item" && req.method === "POST") return await item(env, req);
       if (path === "/status") {
         const rows = await env.DB.prepare("SELECT k, CASE WHEN k LIKE 'live%' THEN substr(v, 13, 24) ELSE v END AS v FROM live WHERE k LIKE 'live%' OR k LIKE 'stat%' ORDER BY k").all().then(r => r.results, () => []);
-        const folk = await env.DB.prepare("SELECT json_extract(v, '$.at') AS at, json_array_length(v, '$.clans') AS clans, json_array_length(v, '$.people') AS people FROM live WHERE k = 'folk'").first().catch(() => null);
+        const folk = await env.DB.prepare("SELECT json_extract(v, '$.at') AS at, (SELECT SUM(json_array_length(value)) FROM json_each(v, '$.clans')) AS clans, json_array_length(v, '$.people') AS people FROM live WHERE k = 'folk'").first().catch(() => null);
         return json(200, { now: new Date().toISOString(), folk: folk && { ...folk, at: new Date(folk.at).toISOString() }, ...Object.fromEntries(rows.map(r => [r.k, r.k.startsWith("stat") ? JSON.parse(r.v) : r.v])) });
       }
       // Время выброса и бурь не секрет: его видит каждый в игре. pk: открытый ключ для уведомлений.
