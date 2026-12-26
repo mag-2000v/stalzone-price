@@ -10,7 +10,9 @@ document.head.append(Object.assign(document.createElement("style"),{textContent:
 .res4{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;max-width:560px;margin-bottom:14px}.res4 button{text-align:left;display:grid;gap:1px;padding:10px 12px}.res4 button small{color:var(--mute);font-size:13px;line-height:1.3}
 .mapf{width:100%;height:min(72dvh,760px);border:1px solid var(--line);border-radius:6px;background:var(--p1)}
 .mymap{position:relative;overflow:auto;max-height:72dvh;border:1px solid var(--line);border-radius:6px;background:var(--p1);touch-action:pan-x pan-y}.mymap div{position:relative;width:max-content}.mymap img{display:block;max-width:none}.pin{position:absolute;transform:translate(-50%,-50%);width:30px;height:30px;min-height:0;padding:0;border-radius:50%;border:3px solid #000;background:var(--c);color:#000;font:700 14px Golos,sans-serif;box-shadow:0 0 0 2px var(--c)}.pin.sel{box-shadow:0 0 0 4px #fff}
-.sum b{display:block}.lg td:last-child,.lg th:last-child{text-align:left}`}));
+.sum b{display:block}.ctl.two{grid-template-columns:1fr 1fr}.ty{border-top:1px solid #14244f}.tr{display:grid;grid-template-columns:minmax(0,1fr) 128px 76px;gap:0 8px;align-items:center;border-bottom:1px solid #14244f;padding:8px 6px}.tr b{font-size:16px;line-height:1.25}.tr .m{grid-column:1/-1;grid-row:2;font-size:13px;line-height:1.35;margin-top:4px}.tr select{width:100%;padding-left:8px;padding-right:4px}
+@media(min-width:900px){.tg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:start}.tg .tres{position:sticky;top:76px;max-height:calc(100dvh - 90px);overflow:auto}}
+.lg td:last-child,.lg th:last-child{text-align:left}`}));
 const SVGI=p=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg>`;
 const nv=(v,d=0)=>{const n=Number(String(v??"").replace(/\s/g,"").replace(",","."));return isFinite(n)&&n>=0?n:d};
 const priceOf=id=>{const d=BY.get(id);return d&&d.p>0?d:null};
@@ -52,30 +54,77 @@ const icon=d=>img(d);
 
 // ---------- ёлочка ----------
 // Очки украшений по уровням измерили игроки (открытый калькулятор ghostgames462-spec/stalzone-calc): [значение на 6 уровне, прибавка за уровень].
-// Слоты: верхушка, три мишуры, две гирлянды (проценты) и восемь игрушек. С уровня L на следующий нужно 2^L таких же украшений.
-const SETS={master:["Мастерский",[29523,978],[[9539,373],[14308,561],[19078,691.5]],[[103.6,7.9],[116.6,8.4]],[5419,84]],veteran:["Ветеранский",[19800,775],[[6450,138],[9675,207],[12900,277]],[[75,5.7],[84.5,6.1]],[3700,32]],stalker:["Сталкерский",[13100,510],[[4250,91],[6375,137],[8500,183]],[[52,4],[58.5,4.2]],[2450,21]],novice:["Новичковый",[8400,330],[[2750,59],[4125,89],[5500,118]],[[36,2.8],[40.5,3]],[1600,14]]};
-// Доля украшений нужного набора в каждом подарке (14 вещей набора из всех, что в нём бывают).
-const GIFTS=[["huge","Огромный подарок","j0gv7",{master:14/21}],["large","Большой подарок","465r",{master:14/35,veteran:14/35}],["normal","Обычный подарок","w102",{veteran:.5,stalker:.5}],["small","Маленький подарок","",{stalker:.5,novice:.5}],["modest","Скромный подарок","",{novice:1}]];
+// На ёлочке 14 мест: верхушка, три мишуры, две гирлянды (проценты ко всему) и восемь игрушек. С уровня L на следующий нужно 2^L таких же украшений.
+const SETS={master:["Мастерская",[29523,978],[[9539,373],[14308,561],[19078,691.5]],[[103.6,7.9],[116.6,8.4]],[5419,84]],veteran:["Ветеранская",[19800,775],[[6450,138],[9675,207],[12900,277]],[[75,5.7],[84.5,6.1]],[3700,32]],stalker:["Сталкерская",[13100,510],[[4250,91],[6375,137],[8500,183]],[[52,4],[58.5,4.2]],[2450,21]],novice:["Новичковая",[8400,330],[[2750,59],[4125,89],[5500,118]],[[36,2.8],[40.5,3]],[1600,14]]};
+const RK=["master","veteran","stalker","novice"],SLOTS=[["Верхушка",0],["Мишура простая",1],["Мишура обычная",2],["Мишура редкая",3],["Гирлянда простая",4],["Гирлянда хорошая",5],...Array.from({length:8},(_,i)=>["Игрушка "+(i+1),6])];
+const statOf=(r,k)=>{const s=SETS[r];return k===0?s[1]:k<4?s[2][k-1]:k<6?s[3][k-4]:s[4]},pts=(s,l)=>l?Math.max(0,s[0]+s[1]*(l-6)):0;
+// Доля украшений твоего набора в каждом подарке: редкость, что в нём бывает, делённая на число наборов. Так считают игроки, поэтому ниже есть проверка по своим подаркам.
+const GIFTS=[["huge","Огромный подарок","j0gv7",{master:2/3},"Огромных"],["large","Большой подарок","465r",{master:.4,veteran:.2},"Больших"],["normal","Обычный подарок","w102",{veteran:.25,stalker:.25},"Обычных"],["small","Маленький подарок","",{stalker:.25,novice:.25},"Маленьких"],["modest","Скромный подарок","",{novice:.5},"Скромных"]];
 const LEAGUES=[["70000","Деревянная"],["130000","Бронзовая"],["300000","Серебряная"],["480000","Золотая"],["own","Своё число"]];
-const TREE=Object.assign({goal:"480000",own:"",now:"",set:"master",flat:"",price:{}},mem.get("tree",{}));
-const pts=(s,l)=>Math.max(0,s[0]+s[1]*(l-6));
-// Средний счёт, если на каждый слот пришло в среднем c украшений: слоты заполняются независимо, поэтому хватает распределения Пуассона.
-function levels(c){const P=[];let cdf=0,L=0,p=Math.exp(-c),k=0,left=1;if(c>400){const sd=Math.sqrt(c),F=x=>{const z=(x-c)/sd,t=1/(1+.2316419*Math.abs(z)),d=.3989423*Math.exp(-z*z/2)*t*(.3193815+t*(-.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return z>0?1-d:d};for(L=0;L<26;L++){const a=F(2**L-1.5+(L?0:-1e9)),b=F(2**(L+1)-1.5);P.push(Math.max(0,b-a))}return P}
-  for(L=0;L<26&&left>1e-9;L++){let s=0;for(;k<2**(L+1)-1;k++){s+=p;p*=c/(k+1)}P.push(s);left-=s}return P}
-function score(set,c){const[,top,tin,gar,toy]=SETS[set],P=levels(c),E=s=>P.reduce((a,p,l)=>l?a+p*pts(s,l):0,0);return(E(top)+tin.reduce((a,s)=>a+E(s),0)+8*E(toy))*(1+(E(gar[0])+E(gar[1]))/100)}
-function solve(f,goal,hi=2e6){if(f(hi)<goal)return Infinity;let lo=0;for(let i=0;i<40&&hi-lo>.5;i++){const m=(lo+hi)/2;f(m)<goal?lo=m:hi=m}return Math.ceil(hi)}
-V.tree={
-  shell:()=>`<div class="head"><h1>Ёлочка и подарки</h1><p>Сколько ещё подарков открыть, чтобы дойти до лиги, и какие выгоднее купить на аукционе.</p></div>
-  <div class="ctl"><label class="wide">До какой лиги<select data-t="goal">${opts(LEAGUES.map(([v,t])=>[v,v==="own"?t:`${t}, ${nf(+v)} очков`]),TREE.goal)}</select></label><label id="ownl" ${TREE.goal==="own"?"":"hidden"}>Сколько очков нужно<input data-t="own" inputmode="numeric" value="${esc(TREE.own)}"></label><label>Очков сейчас<input data-t="now" inputmode="numeric" placeholder="0" value="${esc(TREE.now)}"></label><label>Собираешь набор<select data-t="set">${opts(Object.entries(SETS).map(([k,v])=>[k,v[0]]),TREE.set)}</select></label><label>Из них за снежинки и икру<input data-t="flat" inputmode="numeric" placeholder="0" value="${esc(TREE.flat)}"></label></div><div id="out"></div>`,
-  list(){const goal=TREE.goal==="own"?nv(TREE.own):+TREE.goal,cur=nv(TREE.now),flat=Math.min(cur,nv(TREE.flat)),set=TREE.set;if(!goal)return`<div class="empty"><p>Впиши, сколько очков нужно.</p></div>`;if(cur>=goal)return`<div class="empty"><p class="u">Эта цель уже выполнена. Выбери следующую лигу.</p></div>`+this.info();
-    const c0=cur>flat?solve(x=>score(set,x/100),cur-flat,1e8)/100:0;
-    const R=GIFTS.map(([k,name,id,sh])=>{const share=sh[set]||0,d=id?BY.get(id):[...D,...X].find(z=>z.ru===name),auto=d?.p||0,p=nv(TREE.price[k],auto)||auto,n=share?solve(x=>score(set,c0+x*share/14)+flat+x,goal):Infinity;return{k,name,n,p,auto,cost:p&&isFinite(n)?n*p:0}}),W=R.filter(r=>isFinite(r.n)),best=W.filter(r=>r.cost).sort((a,b)=>a.cost-b.cost)[0];
-    return`<div class="sum"><div><span class="m">Осталось набрать</span><span class="num">${nf(goal-cur)}</span></div>${best?`<div><span class="m">Дешевле всего</span><b>${best.name}</b></div><div><span class="m">Примерно</span><span class="num u">${nf(best.n)} шт., ${sh(best.cost)} ₽</span></div>`:""}</div>
-    ${W.map(r=>`<div class="gf${r===best?" best":""}"><b>${r.name}</b><span class="num">≈ ${nf(r.n)} шт.</span><span class="m">${r.p?"если открывать только их":"цены на аукционе EU нет, впиши свою"}</span><span class="m" style="text-align:right">${r.cost?"≈ "+sh(r.cost)+" ₽":""}</span><label>Цена за штуку, ₽<input data-p="${r.k}" inputmode="numeric" value="${r.p||""}" placeholder="0"></label></div>`).join("")}
-    ${W.some(r=>r.n>3e3)?`<p class="warn" style="margin-top:14px">Числа больше 3 000 очень примерные: на таких высоких уровнях очки никто точно не измерял.</p>`:""}
-    <p class="m" style="margin-top:14px">Это средний результат. Украшения выпадают случайно, поэтому бери запас 10–15%. Очки по уровням измерили игроки, у разработчиков точных таблиц нет. Каждый подарок ещё даёт снежинку, она посчитана как 1 очко.</p>${this.info()}`},
+const TREE=Object.assign({goal:"480000",own:"",now:"",flat:"",price:{},br:"master",bl:"5",tg:"huge",tn:"",ta:""},mem.get("tree",{}));
+if(!Array.isArray(TREE.toys)||TREE.toys.length!==14)TREE.toys=SLOTS.map(()=>["master",0]);
+// Хвост распределения Пуассона: шанс, что при среднем m придёт не меньше t украшений.
+function tail(t,m){if(t<=0)return 1;if(m<=0)return 0;if(m>150){const z=(t-.5-m)/Math.sqrt(m),a=Math.abs(z);if(a>7)return z>0?0:1;const x=1/(1+.2316419*a),d=.3989423*Math.exp(-z*z/2)*x*(.3193815+x*(-.3565638+x*(1.781478+x*(-1.821256+x*1.330274))));return z>0?d:1-d}
+  if(t>m+12*Math.sqrt(m)+20)return 0;let p=Math.exp(-m),s=0;for(let k=0;k<t;k++){s+=p;p*=m/(k+1)}return Math.max(0,1-s)}
+// Шансы уровней, если сейчас уровень L, а в среднем придёт m таких же. Сколько уже накоплено внутри уровня, игра на ёлочке не пишет, берём все варианты поровну.
+function spread2(L,m){const w=2**L,q=L?Math.min(64,w):1,P=[];let left=1;for(let l=L;l<30;l++){let up=0;for(let i=0;i<q;i++){const have=L?w-1+Math.floor((i+.5)*w/q-(w>q?.5:0)):0;up+=tail(2**(l+1)-1-have,m)}up/=q;P.push([l,left-up]);left=up;if(up<1e-7)break}return P}
+// Средние очки после n подарков вида g. boost: насколько чаще или реже игрушки приходят именно тебе.
+function after(toys,n,share,boost=1){
+  const memo={},dist=(L,m)=>memo[L+"_"+m]??=spread2(L,m),rate=r=>(share[r]||0)*boost*n/14;
+  const val=toys.map(([r,L],i)=>{const k=SLOTS[i][1],own=dist(L,rate(r)).map(([l,p])=>[pts(statOf(r,k),l),p]);
+    // Игрушка редкостью выше может прийти на это место с нуля. На ёлочке останется та, что даёт больше.
+    let D=own;for(const x of RK.slice(0,RK.indexOf(r))){if(!share[x])continue;const N=dist(0,rate(x)).map(([l,p])=>[pts(statOf(x,k),l),p]),R=[];for(const[a,p]of D)for(const[b,q]of N)R.push([Math.max(a,b),p*q]);D=R}
+    return D.reduce((s,[v,p])=>s+v*p,0)});
+  return val.reduce((s,v,i)=>i===4||i===5?s:s+v,0)*(1+(val[4]+val[5])/100)}
+const sumOf=toys=>{const v=toys.map(([r,l],i)=>pts(statOf(r,SLOTS[i][1]),l));return v.reduce((s,x,i)=>i===4||i===5?s:s+x,0)*(1+(v[4]+v[5])/100)};
+function solve(f,goal,hi=2e5){if(f(hi)<goal)return Infinity;let lo=0;for(let i=0;i<30&&hi-lo>.5;i++){const m=(lo+hi)/2;f(m)<goal?lo=m:hi=m}return Math.ceil(hi)}
+// Подбирает уровни по общему счёту: поднимает места по очереди, пока не наберётся столько же.
+function guess(r,score){const t=SLOTS.map(()=>[r,0]);for(let n=0;n<14*20&&sumOf(t)<score;n++)t[n%14][1]++;return t}
+function treeCalc(){
+  const goal=TREE.goal==="own"?nv(TREE.own):+TREE.goal,flat=nv(TREE.flat),f=sumOf(TREE.toys),game=nv(TREE.now),has=f>0,real=game>flat?game-flat:0;
+  // Если счёт из игры вписан, подгоняем формулу под него: так учитывается и прибавка за набор, точного размера которой никто не знает.
+  const fix=has&&real?real/f:1,cur=game||f+flat,tg=GIFTS.find(g=>g[0]===TREE.tg),tn=nv(TREE.tn),ta=nv(TREE.ta);
+  const add=(n,share,b)=>(after(TREE.toys,n,share,b)-f)*fix+n;let boost=1,want=0;
+  if(has&&tn&&ta){want=add(tn,tg[3],1);let lo=.02,hi=30;for(let i=0;i<30;i++){const m=Math.sqrt(lo*hi);add(tn,tg[3],m)<ta?lo=m:hi=m}boost=Math.sqrt(lo*hi)}
+  return{goal,flat,f,cur,has,fix,boost,want,tn,ta,tg,add,off:has&&real?Math.abs(fix-1):0}}
+V.tree={still:true,
+  shell(){const lv=[[0,"нет"],...Array.from({length:20},(_,i)=>[i+1,i+1])],rr=RK.map(r=>[r,SETS[r][0]]);
+    return`<div class="head"><h1>Ёлочка и подарки</h1><p>Впиши уровни своих игрушек, и калькулятор посчитает, сколько подарков осталось до лиги и что дадут следующие 100.</p></div>
+  <div class="ctl"><label class="wide">До какой лиги<select data-t="goal">${opts(LEAGUES.map(([v,t])=>[v,v==="own"?t:`${t}, ${nf(+v)} очков`]),TREE.goal)}</select></label><label id="ownl" ${TREE.goal==="own"?"":"hidden"}>Сколько очков нужно<input data-t="own" inputmode="numeric" value="${esc(TREE.own)}"></label><label>Очков у ёлочки сейчас<input data-t="now" inputmode="numeric" placeholder="Из игры" value="${esc(TREE.now)}"></label><label>Из них за икру и снежинки<input data-t="flat" inputmode="numeric" placeholder="0" value="${esc(TREE.flat)}"></label></div>
+  <div class="tg"><section><h2 class="sub" style="margin-top:0">Какие у тебя игрушки</h2><p class="m">Открой ёлочку в игре и впиши редкость и уровень каждого украшения. Порядок восьми игрушек не важен.</p>
+  <div class="ctl two"><label>Редкость у всех<select data-t="br">${opts(rr,TREE.br)}</select></label><label>Уровень у всех<select data-t="bl">${opts(lv,TREE.bl)}</select></label><button data-all>Поставить всем</button><button data-gs>Подобрать по очкам</button></div><p id="tm" class="m" role="status"></p>
+  <div class="ty">${SLOTS.map(([n],i)=>`<div class="tr"><b>${n}</b><span class="m" data-h="${i}"></span><select data-r="${i}" aria-label="${n}: редкость">${opts(rr,TREE.toys[i][0])}</select><select data-l="${i}" aria-label="${n}: уровень">${opts(lv,TREE.toys[i][1])}</select></div>`).join("")}</div>
+  <h2 class="sub">Проверка по твоим подаркам</h2><p class="m">Впиши, сколько очков дали последние подарки, и расчёт подстроится под тебя.</p><div class="ctl"><label class="wide">Каких<select data-t="tg">${opts(GIFTS.map(g=>[g[0],g[4]]),TREE.tg)}</select></label><label>Открыл, шт.<input data-t="tn" inputmode="numeric" placeholder="100" value="${esc(TREE.tn)}"></label><label>Получил очков<input data-t="ta" inputmode="numeric" placeholder="7 500" value="${esc(TREE.ta)}"></label></div></section>
+  <section class="tres"><h2 class="sub" style="margin-top:0">Сколько нужно подарков</h2><div id="out" aria-live="polite"></div></section></div>
+  <h2 class="sub">Как растут игрушки</h2><p>Из каждого подарка выпадает одно украшение и снежинка. Повторки складываются сами. Чтобы поднять украшение со 2 уровня на 3, нужно 4 таких же, с 5 на 6 уже 32, с 8 на 9 целых 256. Поэтому с каждым уровнем те же 100 подарков дают примерно вдвое меньше очков.</p><p>Верхушка, мишура и игрушки дают очки, а гирлянды умножают их сумму. Икра и снежинки прибавляются сверху без умножения, и на высоких уровнях они выгоднее подарков.</p><p class="m">Очки по уровням и число повторок измерили игроки, разработчики точных таблиц не публиковали. По словам разработчиков, украшения одного набора вместе дают больше, но на сколько, они не говорят. Впиши очки из игры, и эта прибавка учтётся.</p>${this.info()}`},
+  start(){this.show()},
+  show(){
+    const box=$("out");if(!box)return;const c=treeCalc(),T=TREE.toys,tot=T.reduce((s,[r,l],i)=>i===4||i===5?s:s+pts(statOf(r,SLOTS[i][1]),l),0),mul=1+(pts(statOf(T[4][0],4),T[4][1])+pts(statOf(T[5][0],5),T[5][1]))/100;
+    main.querySelectorAll("[data-h]").forEach(e=>{const i=+e.dataset.h,[r,l]=T[i],s=statOf(r,SLOTS[i][1]),g=i===4||i===5,v=pts(s,l),up=pts(s,l+1)-v,gain=(g?tot*up/100:up*mul)*c.fix;e.textContent=l?`${g?"+"+nf(v,1)+"%":nf(v)+" очков"}. До ${l+1} уровня ${nf(2**l)} шт., это +${sh(gain)}`:"Ещё нет"});
+    const rest=c.goal-c.cur;let h="";
+    if(!c.goal)h=`<div class="empty"><p>Впиши, сколько очков нужно.</p></div>`;
+    else if(!c.has)h=`<div class="empty"><p>Сначала поставь уровни игрушек. Если лень вписывать все 14, впиши очки ёлочки и нажми «Подобрать по очкам».</p></div>`;
+    else{
+      const R=GIFTS.map(([k,name,id,share])=>{const d=id?BY.get(id):[...D,...X].find(z=>z.ru===name),p=nv(TREE.price[k],d?.p||0)||d?.p||0,hund=c.add(100,share,c.boost),n=rest>0?solve(x=>c.add(x,share,c.boost),rest):0;return{k,name,p,hund,n,cost:p&&isFinite(n)?n*p:0,per:p?hund/(100*p)*1e6:0}});
+      const best=R.filter(r=>r.cost).sort((a,b)=>a.cost-b.cost)[0],top=R.filter(r=>r.per).sort((a,b)=>b.per-a.per)[0];
+      h=(rest<=0?`<div class="empty" style="margin-bottom:14px"><p class="u">Эта цель уже выполнена. Выбери следующую лигу.</p></div>`:`<div class="sum"><div><span class="m">Осталось набрать</span><span class="num">${nf(rest)}</span></div>${best?`<div><span class="m">Дешевле всего</span><b>${best.name}</b></div><div><span class="m">Нужно примерно</span><span class="num u">${nf(best.n)} шт.</span></div><div><span class="m">Это обойдётся в</span><span class="num u">${sh(best.cost)} ₽</span></div>`:""}</div><p class="m">Или набери ${nf(rest)} икрой и снежинками, они идут один к одному.</p>`)
+      +(c.off>.12?`<p class="warn">По уровням выходит ${nf(c.f+c.flat)} очков, а в игре ${nf(c.cur)}. Проверь уровни и сколько очков дали икра и снежинки. Пока расчёт подогнан под игру.</p>`:"")
+      +(c.tn&&c.ta?`<p class="m">${c.tn} ${c.tg[4].toLowerCase()} по формуле дали бы ${nf(c.want)} очков, у тебя вышло ${nf(c.ta)}. ${c.boost>.67&&c.boost<1.5?"Это сходится, учёл небольшую разницу.":c.boost>=1.5?"У тебя заметно больше, учёл. Возможно, тогда уровни были ниже.":"У тебя меньше, учёл."}</p>`:"")
+      +R.filter(r=>r.hund>=130).map(r=>`<div class="gf${r===(rest>0?best:top)?" best":""}"><b>${r.name}</b><span class="num">${rest>0?isFinite(r.n)?"≈ "+nf(r.n)+" шт.":"не дойти":""}</span><span class="m">Следующие 100 дадут ≈ <span class="u">${nf(Math.round(r.hund/10)*10)}</span> очков</span><span class="m" style="text-align:right">${r.cost?"≈ "+sh(r.cost)+" ₽":r.p?"":"цены нет, впиши"}</span><label>Цена за штуку, ₽<input data-p="${r.k}" inputmode="numeric" value="${r.p||""}" placeholder="0"></label></div>`).join("")
+      +(R.some(r=>r.hund<130)?`<p class="m" style="margin-top:12px">Почти ничего не дадут, кроме снежинок: ${R.filter(r=>r.hund<130).map(r=>r.name.replace(" подарок","").toLowerCase()).join(", ")}. В них нет украшений твоей редкости.</p>`:"")
+      +(rest>0&&R.some(r=>r===best&&r.n>3e3)?`<p class="warn" style="margin-top:14px">Одними подарками это очень долго. Добирай икрой за события и снежинками.</p>`:"")
+      +`<p class="m" style="margin-top:14px">Это среднее. Игрушки выпадают случайно, поэтому одна сотня подарков может дать заметно больше или меньше другой.</p>`}
+    put(box,h)},
   info:()=>`<h2 class="sub">Что дают уровни ёлочки</h2><div class="tb lg"><table><thead><tr><th>Уровень</th><th>Награда</th></tr></thead><tbody>${["2 кейса сразу и 1 кейс в день из календаря","5 кейсов сразу и 2 кейса в день","Лотерея Снеговика и 3 кейса в день","10 кейсов сразу","Рудольф и 4 кейса в день","20 кейсов сразу","Кейсы в магазине и 5 кейсов в день"].map((t,i)=>`<tr><td>${i+1}</td><td style="white-space:normal">${t}</td></tr>`).join("")}</tbody></table></div><p class="m">Борьба за Платиновую и Ледяную лиги идёт до 30 декабря, 23:59. Лиги до Золотой можно брать до 13 января. 10 снежинок меняются на 1 уголёк для Снеговика или на 10 очков.</p>`,
-  on(x){if(x.type!=="input"&&x.type!=="change")return;const t=x.target;if(t.dataset.t){TREE[t.dataset.t]=t.value;$("ownl").hidden=TREE.goal!=="own"}else if(t.dataset.p){if(nv(t.value))TREE.price[t.dataset.p]=nv(t.value);else delete TREE.price[t.dataset.p];if(x.type==="input")return void mem.set("tree",TREE)}else return;mem.set("tree",TREE);clearTimeout(this.w);this.w=setTimeout(()=>sec==="tree"&&put($("out"),V.tree.list()),120)}
+  fill(t,say){TREE.toys=t;mem.set("tree",TREE);main.querySelectorAll("[data-r]").forEach(e=>e.value=t[e.dataset.r][0]);main.querySelectorAll("[data-l]").forEach(e=>e.value=t[e.dataset.l][1]);$("tm").textContent=say;this.show()},
+  on(x){const t=x.target,z=t.dataset;
+    if(x.type==="click"){const b=t.closest("button");if(!b)return;if(b.dataset.all!==undefined)this.fill(SLOTS.map(()=>[TREE.br,+TREE.bl]),"Готово. Теперь поправь те, что отличаются.");
+      else if(b.dataset.gs!==undefined){const s=nv(TREE.now)-nv(TREE.flat);if(s<=0){$("tm").textContent="Сначала впиши, сколько очков у ёлочки сейчас.";return}this.fill(guess(TREE.br,s),"Уровни подобраны примерно. Точнее будет, если вписать свои.")}return}
+    if(x.type!=="input"&&x.type!=="change")return;
+    if(z.r!==undefined)TREE.toys[z.r][0]=t.value;else if(z.l!==undefined)TREE.toys[z.l][1]=+t.value;
+    else if(z.t){TREE[z.t]=t.value;$("ownl").hidden=TREE.goal!=="own"}
+    else if(z.p){if(nv(t.value))TREE.price[z.p]=nv(t.value);else delete TREE.price[z.p];if(x.type==="input")return void mem.set("tree",TREE)}else return;
+    mem.set("tree",TREE);clearTimeout(this.w);this.w=setTimeout(()=>sec==="tree"&&this.show(),150)}
 };
 
 // ---------- Снеговик ----------
