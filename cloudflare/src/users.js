@@ -78,7 +78,8 @@ export async function session(env, req, s, waiting = false) {
   return user;
 }
 // Общий вход (один ник и пароль на всех) выключен, пока администратор сам не включит его в «Доступах».
-export const shared = async env => (await env.DB.prepare("SELECT v FROM live WHERE k = 'shared'").first("v").catch(() => null)) === "on";
+// Запись в базе называется common: старая, shared, осталась от времени, когда вход был включён для всех, её не читаем.
+export const shared = async env => (await env.DB.prepare("SELECT v FROM live WHERE k = 'common'").first("v").catch(() => null)) === "on";
 export async function blockedIp(env, req) { try { await open(env); return await banned(env, from(req)); } catch { return false; } }
 
 const token = () => hex(crypto.getRandomValues(new Uint8Array(32))), HEX = /^[0-9a-f]{64}$/;
@@ -154,7 +155,7 @@ export const newPass = () => { const r = crypto.getRandomValues(new Uint8Array(4
 const num = v => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw new Stop(400, "Нет такого пользователя."); return n; };
 const ADMIN = {
   async list(env, req) {
-    const [u, b, s, c] = await env.DB.batch([env.DB.prepare("SELECT id, nick, pw, note, banned, made, seen, ip, ok FROM users ORDER BY banned, lc"), env.DB.prepare("SELECT ip, note, at FROM bans ORDER BY at DESC"), env.DB.prepare("SELECT uid, COUNT(*) AS n FROM sess WHERE uid > 0 GROUP BY uid"), env.DB.prepare("SELECT v FROM live WHERE k = 'shared'")]), two = await twoGet(env);
+    const [u, b, s, c] = await env.DB.batch([env.DB.prepare("SELECT id, nick, pw, note, banned, made, seen, ip, ok FROM users ORDER BY banned, lc"), env.DB.prepare("SELECT ip, note, at FROM bans ORDER BY at DESC"), env.DB.prepare("SELECT uid, COUNT(*) AS n FROM sess WHERE uid > 0 GROUP BY uid"), env.DB.prepare("SELECT v FROM live WHERE k = 'common'")]), two = await twoGet(env);
     const dev = Object.fromEntries(s.results.map(x => [x.uid, x.n]));
     return { users: await Promise.all(u.results.map(async x => ({ ...x, own: x.pw.startsWith("h:"), pw: x.pw.startsWith("h:") ? null : await unbox(env, x.pw), dev: dev[x.id] || 0 }))), bans: b.results, shared: c.results[0]?.v === "on", ip: from(req), weak: tidy(env.ADMIN_PASSWORD).length < 12, reg: await flag(env, "reg"), two: !!two, left: two?.codes.length ?? 0 };
   },
@@ -197,7 +198,7 @@ const ADMIN = {
   async unban(env, req, j) { const id = num(j.id), u = await one(env, "SELECT ip FROM users WHERE id = ?", id); await env.DB.batch([env.DB.prepare("UPDATE users SET banned = 0 WHERE id = ?").bind(id), env.DB.prepare("DELETE FROM bans WHERE ip = ?").bind(u?.ip || "")]); },
   async banip(env, req, j) { const ip = ipKey(j.ip); if (!ip) throw new Stop(400, "Это не похоже на IP-адрес."); if (ip === from(req)) throw new Stop(400, "Это твой собственный IP."); await run(env, "INSERT INTO bans (ip, note, at) VALUES (?, ?, ?) ON CONFLICT (ip) DO UPDATE SET note = excluded.note", ip, tidy(j.note).slice(0, 80), Date.now()); },
   async unbanip(env, req, j) { await run(env, "DELETE FROM bans WHERE ip = ?", tidy(j.ip)); },
-  async shared(env, req, j) { await run(env, "INSERT INTO live (k, v) VALUES ('shared', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", j.on ? "on" : "off"); },
+  async shared(env, req, j) { await run(env, "INSERT INTO live (k, v) VALUES ('common', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", j.on ? "on" : "off"); },
   async bye(env, req, j) { await run(env, "DELETE FROM sess WHERE h = ? AND uid = 0", await admHash(env, j.a)); },
 };
 

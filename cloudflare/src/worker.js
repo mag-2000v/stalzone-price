@@ -25,7 +25,7 @@ async function item(env, req) {
   const j = parse(await body(req, 500));
   const id = String(j.id || "");
   if (!/^[a-z0-9]{3,8}$/.test(id)) throw new Stop(400, "Нет такого предмета");
-  await enter(env, req, String(j.t || ""), await strict(env, "lock"), await strict(env, "shared"));
+  await enter(env, req, String(j.t || ""), await strict(env, "lock"), await strict(env, "common"));
   const k = "item:" + id, old = await row(env, k), prev = old && JSON.parse(old), now = Date.now();
   if (prev && now - prev.at < FRESH) return json(200, old);
   // Счётчик меняем одним запросом к базе, чтобы одновременные запросы не съели лимит, нужный ценам.
@@ -48,8 +48,8 @@ export default {
       // /all отдаёт части всех воркеров. В t перечислены времена частей, которые у страницы уже есть, их не повторяем.
       // Строки из базы склеиваем как есть: разбирать JSON дорого для бесплатного лимита процессора.
       if (path === "/all") {
-        const have = new Set((url.searchParams.get("t") || "").split(",")), all = await env.DB.prepare("SELECT k, v FROM live WHERE k LIKE 'live%' OR k IN ('lock', 'shared') ORDER BY k").all().then(r => r.results, () => []), get = k => all.find(r => r.k === k)?.v;
-        await enter(env, req, req.method === "POST" ? await body(req, 100) : "", get("lock"), get("shared"));
+        const have = new Set((url.searchParams.get("t") || "").split(",")), all = await env.DB.prepare("SELECT k, v FROM live WHERE k LIKE 'live%' OR k IN ('lock', 'common') ORDER BY k").all().then(r => r.results, () => []), get = k => all.find(r => r.k === k)?.v;
+        await enter(env, req, req.method === "POST" ? await body(req, 100) : "", get("lock"), get("common"));
         return json(200, `{"parts":[${all.filter(r => r.k.startsWith("live")).map(r => r.v).filter(v => !have.has(v.slice(12, 36))).join()}]}`, { "Cache-Control": "public, max-age=5" });
       }
       if (path === "/item" && req.method === "POST") return await item(env, req);
@@ -57,7 +57,7 @@ export default {
         const rows = await env.DB.prepare("SELECT k, CASE WHEN k LIKE 'live%' THEN substr(v, 13, 24) ELSE v END AS v FROM live WHERE k LIKE 'live%' OR k LIKE 'stat%' ORDER BY k").all().then(r => r.results, () => []);
         return json(200, { now: new Date().toISOString(), ...Object.fromEntries(rows.map(r => [r.k, r.k.startsWith("stat") ? JSON.parse(r.v) : r.v])) });
       }
-      if (path === "/mode") return json(200, { shared: await strict(env, "shared") === "on", admin: !!env.ADMIN_PASSWORD, reg: await regOn(env) });
+      if (path === "/mode") return json(200, { shared: await strict(env, "common") === "on", admin: !!env.ADMIN_PASSWORD, reg: await regOn(env) });
       if (/^\/(login|key|logout|register|wait|cancel|admin\/\w+)$/.test(path)) return await users(req, env, path);
       return json(404, "{}");
     } catch (e) { if (e instanceof Stop) return json(e.status, { error: e.message }); console.log("Ошибка: " + e.message); return json(500, { error: "Сервер не ответил, попробуй ещё раз." }); }
