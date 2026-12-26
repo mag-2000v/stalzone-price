@@ -24,7 +24,7 @@ async function server(path,body){const r=await fetch(LIVE+path,{method:"POST",bo
 // key: {k,t} у общего входа или {s,n,u} у своего ника: s сессия, u ключи последних выпусков цен.
 async function unlock(t,k=key){
   if(!sealed(t))return t;locked=true;if(!k)throw shut("");const j=JSON.parse(t);let f;
-  if(k.k){if(!j.k)throw shut("Общий вход выключен. Войди под своим ником.");try{f=await unbox(bytes(k.k),j.k)}catch{throw shut("Ник или пароль сменился. Введи новые.")}}
+  if(k.k){if(!j.k)throw shut("Общий вход выключен, теперь у каждого свой ник. Нажми «Создать свой».");try{f=await unbox(bytes(k.k),j.k)}catch{throw shut("Ник или пароль сменился. Введи новые.")}}
   else{let u=k.u?.[j.e];if(!u){u=(await server("key",{s:k.s,e:[j.e]})).k[j.e];k.u=Object.fromEntries([...Object.entries(k.u||{}),[j.e,u]].slice(-4));if(k===key)mem.set("key",key)}
     try{f=await unbox(bytes(u),j.u)}catch{throw shut("Войди заново.")}}
   return new Response(new Blob([await unbox(f,j.d)]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
@@ -455,12 +455,12 @@ async function more(){ // история цен
   if(light===text)show(text,h);
 }
 async function refresh(url){
-  try{let r=await fetch(url||BOOT.split("?")[0]+"?t="+Math.floor(Date.now()/3e4));if(!r.ok)r=await fetch("prices.json");if(!r.ok)throw new Error("HTTP "+r.status);
+  const k0=key;try{let r=await fetch(url||BOOT.split("?")[0]+"?t="+Math.floor(Date.now()/3e4));if(!r.ok)r=await fetch("prices.json");if(!r.ok)throw new Error("HTTP "+r.status);
     const raw=await r.text(),t=await unlock(raw),u=JSON.parse(t).updated;if(url)bootUpd=u;
     if(!info.updated||u>info.updated||(url&&t!==light)){const again=!!info.updated&&!url;light=t;show(t);keep("fast.json",raw);more().catch(console.error);
       if(again){flash($("ta"));$("say").textContent="Цены обновились.";if(M)getJ("mods.json?t="+encodeURIComponent(u)).then(m=>{if(m.base&&m.updated!==M.updated){M=m;repaint(2)}}).catch(()=>{})}}
     else head()}
-  catch(e){if(e.shut){await gate(e.message);return refresh(url)}if(info.updated)return head();$("ta").hidden=true;$("tn").textContent="Цены не загрузились.";main.innerHTML=`<div class="empty"><p>Не удалось загрузить цены. Проверь интернет и попробуй ещё раз.</p><button class="go" data-again>Загрузить снова</button></div>`;console.error(e)}}
+  catch(e){if(e.shut){if(key===k0){key=null;try{localStorage.removeItem("sz-key")}catch{}window.caches?.delete("sz-data").catch(()=>{})}await gate(e.message);return refresh(url)}if(info.updated)return head();$("ta").hidden=true;$("tn").textContent="Цены не загрузились.";main.innerHTML=`<div class="empty"><p>Не удалось загрузить цены. Проверь интернет и попробуй ещё раз.</p><button class="go" data-again>Загрузить снова</button></div>`;console.error(e)}}
 // Раз в минуту спрашиваем крошечный ver.json: u время последнего сбора цен, s версия самого сайта.
 const SITE=document.querySelector('meta[name="site"]')?.content||"",SW=navigator.serviceWorker;let verAt=0,swapOn=false;
 const ses={get(k){try{return JSON.parse(sessionStorage.getItem("sz-"+k))}catch{}},set(k,v){try{sessionStorage.setItem("sz-"+k,JSON.stringify(v));return true}catch{return false}}};

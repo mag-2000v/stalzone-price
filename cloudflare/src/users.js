@@ -77,8 +77,8 @@ export async function session(env, req, s, waiting = false) {
   if (Date.now() - user.sseen > 10 * MIN || (ip && ip !== user.ip)) await env.DB.batch([env.DB.prepare("UPDATE users SET seen = ?, ip = ? WHERE id = ?").bind(Date.now(), ip || user.ip, user.id), env.DB.prepare("UPDATE sess SET seen = ? WHERE h = ?").bind(Date.now(), h)]);
   return user;
 }
-// Общий вход (один ник и пароль на всех) можно выключить в приложении администратора.
-export const shared = async env => (await env.DB.prepare("SELECT v FROM live WHERE k = 'shared'").first("v").catch(() => null)) !== "off";
+// Общий вход (один ник и пароль на всех) выключен, пока администратор сам не включит его в «Доступах».
+export const shared = async env => (await env.DB.prepare("SELECT v FROM live WHERE k = 'shared'").first("v").catch(() => null)) === "on";
 export async function blockedIp(env, req) { try { await open(env); return await banned(env, from(req)); } catch { return false; } }
 
 const token = () => hex(crypto.getRandomValues(new Uint8Array(32))), HEX = /^[0-9a-f]{64}$/;
@@ -156,7 +156,7 @@ const ADMIN = {
   async list(env, req) {
     const [u, b, s, c] = await env.DB.batch([env.DB.prepare("SELECT id, nick, pw, note, banned, made, seen, ip, ok FROM users ORDER BY banned, lc"), env.DB.prepare("SELECT ip, note, at FROM bans ORDER BY at DESC"), env.DB.prepare("SELECT uid, COUNT(*) AS n FROM sess WHERE uid > 0 GROUP BY uid"), env.DB.prepare("SELECT v FROM live WHERE k = 'shared'")]), two = await twoGet(env);
     const dev = Object.fromEntries(s.results.map(x => [x.uid, x.n]));
-    return { users: await Promise.all(u.results.map(async x => ({ ...x, own: x.pw.startsWith("h:"), pw: x.pw.startsWith("h:") ? null : await unbox(env, x.pw), dev: dev[x.id] || 0 }))), bans: b.results, shared: c.results[0]?.v !== "off", ip: from(req), weak: tidy(env.ADMIN_PASSWORD).length < 12, reg: await flag(env, "reg"), two: !!two, left: two?.codes.length ?? 0 };
+    return { users: await Promise.all(u.results.map(async x => ({ ...x, own: x.pw.startsWith("h:"), pw: x.pw.startsWith("h:") ? null : await unbox(env, x.pw), dev: dev[x.id] || 0 }))), bans: b.results, shared: c.results[0]?.v === "on", ip: from(req), weak: tidy(env.ADMIN_PASSWORD).length < 12, reg: await flag(env, "reg"), two: !!two, left: two?.codes.length ?? 0 };
   },
   async approve(env, req, j) { await run(env, "UPDATE users SET ok = 1 WHERE id = ?", num(j.id)); },
   async reject(env, req, j) {

@@ -15,7 +15,7 @@ async function enter(env, req, pass, lock, shared) {
   if (pass.startsWith("s:")) return void await session(env, req, pass.slice(2));
   if (pass.startsWith("r:")) { if (await robotPass(env, pass)) return; throw new Stop(401, "Нужен пароль"); }
   if (!pass || await sha(pass) !== lock) throw new Stop(401, "Нужен пароль");
-  if (shared === "off") throw new Stop(403, "Общий вход выключен. Войди под своим ником.");
+  if (shared !== "on") throw new Stop(403, "Общий вход выключен, теперь у каждого свой ник. Нажми «Создать свой».");
   if (await blockedIp(env, req)) throw new Stop(403, "Доступ закрыт владельцем сайта.");
 }
 
@@ -57,7 +57,7 @@ export default {
         const rows = await env.DB.prepare("SELECT k, CASE WHEN k LIKE 'live%' THEN substr(v, 13, 24) ELSE v END AS v FROM live WHERE k LIKE 'live%' OR k LIKE 'stat%' ORDER BY k").all().then(r => r.results, () => []);
         return json(200, { now: new Date().toISOString(), ...Object.fromEntries(rows.map(r => [r.k, r.k.startsWith("stat") ? JSON.parse(r.v) : r.v])) });
       }
-      if (path === "/mode") return json(200, { shared: await strict(env, "shared") !== "off", admin: !!env.ADMIN_PASSWORD, reg: await regOn(env) });
+      if (path === "/mode") return json(200, { shared: await strict(env, "shared") === "on", admin: !!env.ADMIN_PASSWORD, reg: await regOn(env) });
       if (/^\/(login|key|logout|register|wait|cancel|admin\/\w+)$/.test(path)) return await users(req, env, path);
       return json(404, "{}");
     } catch (e) { if (e instanceof Stop) return json(e.status, { error: e.message }); console.log("Ошибка: " + e.message); return json(500, { error: "Сервер не ответил, попробуй ещё раз." }); }
