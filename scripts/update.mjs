@@ -15,7 +15,7 @@ const MODULE = "1pyq";
 // Сколько страниц по 200 продаж можно догонять за раз и сколько продаж хранить. У остальных 4 страницы и 1500 продаж, у артефактов 3000.
 const PAGES = { "1pyq": 8, dm6l2: 12, "9yow": 8 }, DEPTH = { "1pyq": 5000, dm6l2: 5000, "9yow": 4000 };
 const { STALZONE_CLIENT_ID: ID, STALZONE_CLIENT_SECRET: SECRET, PREV_URL } = process.env;
-const DAY = 864e5, NOW = Date.now(), PAGE = 200, WORKERS = +(process.env.WORKERS || 56); // большая часть потоков ждёт следующую страницу
+const DAY = 864e5, NOW = Date.now(), PAGE = 200, WORKERS = +(process.env.WORKERS || 32);
 const DEADLINE = NOW + 100 * 60e3;
 // После этого времени новые предметы не начинаем: у остальных остаются прошлые цены.
 const SOFT = NOW + +(process.env.SOFT_MIN || 25) * 60e3;
@@ -106,7 +106,7 @@ function plus(x) {
 // страницу того же предмета берём, только когда старый ответ истёк, иначе одни и те же продажи посчитались бы несколько раз.
 const ROWS_FILE = process.env.ROWS_FILE || "", STALE = +(process.env.STALE_MS || 31e3), stored = new Map(), cut = NOW - 14 * DAY;
 // back: сколько дополнительных страниц вглубь можно взять за весь сбор, пока история не заполнена.
-let back = +(process.env.BACK_PAGES || 260), deep = 0, gaps = 0, waited = 0;
+let back = +(process.env.BACK_PAGES || 300), deep = 0, gaps = 0, waited = 0;
 if (ROWS_FILE) try { const j = JSON.parse(unseal(await readFile(ROWS_FILE, "utf8"))); if (j.region === REGION && j.v === 1) for (const id in j.items) stored.set(id, j.items[id]); console.log(`Прошлые продажи: предметов ${stored.size}, от ${j.updated}.`); } catch (e) { console.log(`Прошлых продаж нет (${e.code || e.message}), собираю заново.`); }
 // Строка: [время в секундах, цена за всё, штук, качество, заточка, плюсы модуля]. Новые сверху.
 const toRow = (x, id) => { const m = id === MODULE ? plus(x) : null; return [Math.round(Date.parse(x.time) / 1000), x.price, x.amount, x.additional?.qlt ?? 0, x.additional?.ptn ?? 0, ...(m ? [[m.a, m.d, m.c, m.qc]] : [])]; };
@@ -117,42 +117,61 @@ function join(newer, older) {
   for (const r of older) { if (r[0] !== edge) break; count[key(r)] = (count[key(r)] || 0) + 1; }
   return [...top, ...same.filter(r => !(count[key(r)] > 0 && count[key(r)]--)), ...older];
 }
-async function page(id, offset) {
-  for (let n = 0; ; n++) {
+const rowsOf = (j, id) => (j?.prices || []).filter(x => x.price > 0 && x.amount > 0).map(x => toRow(x, id));
+// Страница продолжает наши продажи без дыры: начинается не позже последней из них и заканчивается не раньше.
+const follows = (got, last) => got.length > 0 && got[0][0] >= last && got.at(-1)[0] <= last;
+// Ответ из памяти Cloudflare мог остаться от чужого запроса с другим offset. Если он нам подходит (fits), берём его, иначе ждём, пока истечёт.
+// enough: на что согласны, если за все попытки ничего лучше не пришло.
+async function page(id, offset, fits, tries = 3, enough = null) {
+  for (let n = 1; ; n++) {
     const j = await api(`/${REGION}/auction/${id}/history?additional=true&limit=${PAGE}&offset=${offset}`);
-    // Ответ из памяти Cloudflare мог остаться от другой страницы. Ждём, пока он истечёт, и спрашиваем ещё раз.
-    if (!j || j.cached === undefined || n >= 4) return j;
-    waited++; await sleep(Math.max(1000, STALE - j.cached * 1000));
+    if (!j || j.cached === undefined || fits(rowsOf(j, id), j)) return j;
+    if (n >= tries) return enough?.(rowsOf(j, id), j) ? j : null; waited++; await sleep(Math.max(1000, STALE - j.cached * 1000));
   }
 }
+const depthOf = (id, folder) => DEPTH[id] || (folder === "artefact" ? 3000 : 1500), asked = new Map(), shallow = [];
 async function history(id, folder) {
-  const depth = DEPTH[id] || (folder === "artefact" ? 3000 : 1500), [wasFull = 0, was = []] = stored.get(id) || [], old = was.filter(r => r[0] * 1000 > cut), out = [];
+  const depth = depthOf(id, folder), [wasFull = 0, was = []] = stored.get(id) || [], old = was.filter(r => r[0] * 1000 > cut), out = [];
   let rows = [], total = 0, linked = !old.length, end = false;
-  // Сначала новые продажи: идём от свежих к старым, пока не дойдём до тех, что уже есть.
+  // Новые продажи: идём от свежих к старым, пока не дойдём до тех, что уже есть.
   for (let p = 0; p < (PAGES[id] || 4) && !end; p++) {
     if (p) await sleep(STALE);
-    const j = await page(id, Math.max(0, rows.length - (p ? 5 : 0))); if (!j) { if (!p) { rows = old; linked = true; } break; }
-    const got = (j.prices || []).filter(x => x.price > 0 && x.amount > 0).map(x => toRow(x, id)); total = j.total ?? 0;
-    if (p && got.length && got[0][0] < rows.at(-1)[0] - 1) break; // между страницами дыра
-    rows = p ? join(rows, got.filter(r => r[0] <= rows.at(-1)[0])) : got;
-    end = !got.length || got.at(-1)[0] * 1000 < cut || (j.prices || []).length + rows.length - got.length >= total;
+    const last = rows.at(-1)?.[0], j = await page(id, Math.max(0, rows.length - (p ? 5 : 0)), (g, j) => p ? follows(g, last) : !old.length ? g.length >= Math.min(100, j.total ?? 0) : follows(g, old[0][0]) || (g.length >= 100 && g[0][0] >= old[0][0]), p ? 3 : 4, p || old.length ? null : (g, j) => g.length >= Math.min(20, j.total ?? 0));
+    if (!j) { if (p) break; if (!old.length) throw new Error("Продажи не пришли: " + id); rows = old; linked = true; break; }
+    const got = rowsOf(j, id); total = j.total ?? 0;
+    if (p && !follows(got, last)) break; // между страницами дыра
+    rows = p ? join(rows, got.filter(r => r[0] <= last)) : got;
+    end = !got.length || got.at(-1)[0] * 1000 < cut || rows.length >= total;
     if (old.length && rows.length && rows.at(-1)[0] <= old[0][0]) { rows = join(rows, old); linked = true; break; }
     if (!old.length) break;
   }
   if (!linked && !end) gaps++; // продаж было больше, чем успели догнать: старую часть отбрасываем, чтобы не считать дыру за тишину
-  // Затем вглубь, понемногу за каждый сбор, пока не наберётся две недели или depth продаж.
-  let full = end || (total > 0 && rows.length >= total) || (linked && !!old.length && !!wasFull);
-  for (let p = 0; p < 3 && !full && rows.length && rows.length < depth && back > 0 && Date.now() < SOFT - 3 * 60e3; p++) {
-    back--; deep++; await sleep(STALE);
-    const j = await page(id, Math.max(0, rows.length - 10)); if (!j) break;
-    const got = (j.prices || []).filter(x => x.price > 0 && x.amount > 0).map(x => toRow(x, id)), last = rows.at(-1)[0];
-    if (!got.length) { full = true; break; } if (got[0][0] < last || got.at(-1)[0] > last) break; // страница не соседняя
-    rows = join(rows, got.filter(r => r[0] <= last)); full = got.at(-1)[0] * 1000 < cut || rows.length >= j.total;
-  }
-  rows = rows.filter(r => r[0] * 1000 > cut).slice(0, depth); stored.set(id, [full ? 1 : 0, rows]);
+  const full = end || (total > 0 && rows.length >= total) || (linked && !!old.length && !!wasFull);
+  rows = rows.filter(r => r[0] * 1000 > cut).slice(0, depth); stored.set(id, [full ? 1 : 0, rows]); asked.set(id, Date.now());
+  if (!full && rows.length && rows.length < depth) shallow.push([id, depth]);
   for (const [t, price, a, q, l, m] of rows) out.push({ t: t * 1000, u: price / a, a, q, l, m: m ? { a: m[0], d: m[1], c: m[2], qc: m[3] } : null });
   out.full = full; // true, если выгрузка дошла до начала двух недель
   return out;
+}
+// Когда все цены собраны, в оставшееся время достраиваем историю вглубь, по странице за круг. Пригодится следующему сбору.
+async function deeper(until) {
+  let list = shallow.splice(0);
+  while (list.length && back > 0 && Date.now() < until) {
+    const next = [];
+    await Promise.all(Array.from({ length: 16 }, async () => {
+      while (list.length && back > 0 && Date.now() < until) {
+        const [id, depth, miss = 0] = list.shift(), rows = stored.get(id)[1], last = rows.at(-1)[0];
+        await sleep(Math.max(0, asked.get(id) + STALE - Date.now())); if (Date.now() > until) return;
+        const j = await page(id, Math.max(0, rows.length - 10), g => follows(g, last), 1).catch(() => null), got = rowsOf(j, id); asked.set(id, Date.now());
+        if (!j || (got.length && !follows(got, last))) { if (miss < 3) next.push([id, depth, miss + 1]); continue; }
+        back--; deep++;
+        const all = got.length ? join(rows, got.filter(r => r[0] <= last)) : rows, full = !got.length || got.at(-1)[0] * 1000 < cut || all.length >= j.total;
+        stored.set(id, [full ? 1 : 0, all.filter(r => r[0] * 1000 > cut).slice(0, depth)]);
+        if (!full && all.length < depth) next.push([id, depth]);
+      }
+    }));
+    list = next;
+  }
 }
 
 // История по дням: медиана и число продаж за каждый из последних HD дней (UTC). Старые дни берём из прошлого файла.
@@ -282,6 +301,7 @@ await Promise.all(Array.from({ length: WORKERS }, async () => {
     doneItems++;
   }
 }));
+await deeper(NOW + +(process.env.DEEP_MIN || 21) * 60e3);
 clearInterval(beat); console.log(status());
 if (LIVE) console.log(`Лоты с Cloudflare: ${liveCache.used} вещей.`);
 { const n = [...stored.values()].reduce((s, [, r]) => s + r.length, 0), all = [...stored.values()].filter(([f]) => f).length; console.log(`Продажи: всего ${n}, полных историй ${all} из ${stored.size}, вглубь взято страниц ${deep}, ждали кэш ${waited} раз, разрывов ${gaps}.`); }
