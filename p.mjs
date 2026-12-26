@@ -1,0 +1,15 @@
+const h={"Client-Id":process.env.I,"Client-Secret":process.env.S},B="https://eapi.stalzone.com";
+const g=async p=>{const t=Date.now(),r=await fetch(B+p,{headers:h,signal:AbortSignal.timeout(40000)}).catch(e=>({status:e.name,headers:new Headers,text:async()=>""}));const x=await r.text();let j;try{j=JSON.parse(x)}catch{}console.log("\n==",p.replace(/by-name\/[^/]+/,"by-name/***"),r.status,Date.now()-t+"ms",x.length+"b","left",r.headers.get("x-ratelimit-remaining"),"limit",r.headers.get("x-ratelimit-limit"),"cache",r.headers.get("cf-cache-status"),r.headers.get("cache-control"));return j??x.slice(0,200)};
+const now=()=>new Date().toISOString();
+console.log(now(),await g("/EU/emission"));console.log(now(),await g("/RU/emission"));
+const c=await g("/EU/clans?limit=200&offset=0");console.log("total",c.total??c.totalClans,Object.keys(c),"n",(c.data||c.clans||[]).length);const L=c.data||c.clans||[];console.log("поля клана",L[0]&&Object.fromEntries(Object.entries(L[0]).map(([k,v])=>[k,typeof v])));
+console.log("порядок: уровни",L.slice(0,25).map(x=>x.level+"/"+x.levelPoints+"/"+x.memberCount).join(" "));
+const top=[...L].sort((a,b)=>b.level-a.level||b.levelPoints-a.levelPoints);console.log("макс уровни",top.slice(0,8).map(x=>x.level+"/"+x.levelPoints+"/"+x.memberCount).join(" "));
+const n=top[0]?.leader;const pr=await g("/EU/character/by-name/"+encodeURIComponent(n)+"/profile");
+if(pr.stats){console.log(Object.keys(pr),pr.status,"clan",Object.keys(pr.clan?.info||{}),Object.keys(pr.clan?.member||{}),"last",typeof pr.lastLogin);console.log("статов",pr.stats.length);console.log(pr.stats.map(s=>s.id+":"+s.type[0]+"="+JSON.stringify(s.value)).join("  "))}else console.log(pr);
+const p2=await g("/EU/character/by-name/"+encodeURIComponent(top[1]?.leader||"")+"/profile");if(p2.stats)console.log("второй:",p2.stats.length,p2.stats.filter(s=>!pr.stats?.some(x=>x.id===s.id)).map(s=>s.id+"="+JSON.stringify(s.value)).join("  "));
+console.log(await g("/EU/character/by-name/"+encodeURIComponent("net-takogo-nika-zz9")+"/profile"));
+console.log("другой регистр:",typeof (await g("/EU/character/by-name/"+encodeURIComponent(String(n).toUpperCase())+"/profile")).uuid);
+const i=await g("/EU/clan/"+top[0]?.id+"/info");console.log(Object.keys(i));console.log(JSON.stringify(await g("/EU/clan/"+top[0]?.id+"/members")).slice(0,200));
+const o=await g("/EU/operations-sessions?limit=3&offset=0&username="+encodeURIComponent(n));console.log(Object.keys(o),o.total,JSON.stringify(o).replace(/"username":"[^"]*"/g,'"username":"*"').slice(0,900));
+console.log(now(),await g("/EU/emission"));
