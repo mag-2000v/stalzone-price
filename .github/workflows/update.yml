@@ -32,6 +32,23 @@ jobs:
           node-version: 22
       - id: pages
         uses: actions/configure-pages@v5
+      # Секрет ADMIN_PASSWORD добавили, а на Cloudflare его ещё нет: запускаем выкладку сами.
+      - if: github.event_name != 'push' && !inputs.quick
+        continue-on-error: true
+        env:
+          T: ${{ secrets.ROBOT_TOKEN }}
+          HAS: ${{ secrets.ADMIN_PASSWORD != '' }}
+        run: |
+          if [ "$HAS" = true ] && [ -n "$T" ] && curl -s -m 20 https://stalzone-live.mag2000v.workers.dev/mode | grep -q '"admin":false'; then
+            curl -s -o /dev/null -w 'Запускаю выкладку: %{http_code}\n' -X POST -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" -d '{"ref":"main"}' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/cloudflare.yml/dispatches"
+          else echo "Пароль администратора в секретах: $HAS"; fi
+      # Продажи за две недели лежат в кэше между запусками, чтобы каждый раз добирать только новые.
+      - if: github.event_name != 'push' && !inputs.quick
+        uses: actions/cache/restore@v4
+        with:
+          path: rows.json
+          key: rows-${{ github.run_id }}
+          restore-keys: rows-
       - name: Собрать цены
         run: node scripts/update.mjs
         env:
@@ -43,6 +60,13 @@ jobs:
           SITE_NICK: ${{ secrets.SITE_NICK }}
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
           PREV_URL: ${{ steps.pages.outputs.base_url }}/prices.json
+          ROWS_FILE: ${{ github.event_name != 'push' && !inputs.quick && 'rows.json' || '' }}
+      - if: always() && github.event_name != 'push' && !inputs.quick && hashFiles('rows.json') != ''
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: rows.json
+          key: rows-${{ github.run_id }}
       - name: Обновить список предметов игры
         run: node scripts/catalog.mjs
       - name: Обновить предметы для калькулятора сборок

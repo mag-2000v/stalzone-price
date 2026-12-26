@@ -24,9 +24,10 @@ export const isSealed = t => t.startsWith('{"lock"');
 
 function shutBox(key, data) { const iv = randomBytes(12), c = createCipheriv("aes-256-gcm", key, iv); return Buffer.concat([iv, c.update(data), c.final(), c.getAuthTag()]).toString("base64"); }
 function openBox(key, text) { const b = Buffer.from(text, "base64"), c = createDecipheriv("aes-256-gcm", key, b.subarray(0, 12)); c.setAuthTag(b.subarray(-16)); return Buffer.concat([c.update(b.subarray(12, -16)), c.final()]); }
-export function seal(text) {
+// own: открыть сможет только робот.
+export function seal(text, own = false) {
   const key = randomBytes(32);
-  return JSON.stringify({ lock: 1, nick: nick ? 1 : 0, updated: JSON.parse(text).updated, ...(common && { k: shutBox(user, key) }), ...(folk && { e: E, u: shutBox(folk, key) }), ...(robot && { r: shutBox(robot, key) }), d: shutBox(key, gzipSync(text, { level: 9 })) });
+  return JSON.stringify({ lock: 1, nick: nick ? 1 : 0, updated: JSON.parse(text).updated, ...(common && user && !own && { k: shutBox(user, key) }), ...(folk && !own && { e: E, u: shutBox(folk, key) }), ...(robot && { r: shutBox(robot, key) }), d: shutBox(key, gzipSync(text, { level: 9 })) });
 }
 export function unseal(text) {
   if (!isSealed(text)) return text;

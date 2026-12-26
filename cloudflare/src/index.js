@@ -28,6 +28,10 @@ export function cheapest(lots, art) {
   return b;
 }
 
+// Cloudflare перед сервером игры 30 секунд отдаёт один ответ на любой порядок и limit. Если лоты пришли не все и не от дешёвых
+// к дорогим, это чужой ответ, по нему самую низкую цену искать нельзя.
+export const trusted = j => { const L = j?.lots || []; return (j?.total ?? 0) <= L.length || L.every((x, i) => !i || (x.buyoutPrice || 0) >= (L[i - 1].buyoutPrice || 0)); };
+
 // Часть списка для одного воркера. Артефакты отвечают тяжелее, поэтому раздаём их поровну и перемешиваем с остальными.
 export function share(watch, part) {
   if (!part) return watch.slice(0, HEAD);
@@ -83,7 +87,7 @@ export async function update(env, now = Date.now()) {
       if (stop || i >= list.length) break;
       const [id, art] = list[i++]; sent++;
       try {
-        const q = await fetch(`${env.API_URL}/${env.REGION}/auction/${id}/lots?additional=true&limit=${art ? 100 : 40}&offset=0&order=asc&sort=buyout_price`, { headers, signal: AbortSignal.timeout(pc ? 15000 : Math.max(1000, Math.min(25000, began + HARD_END - Date.now()))) });
+        const q = await fetch(`${env.API_URL}/${env.REGION}/auction/${id}/lots?additional=true&limit=${art ? 100 : prev.items[id]?.z ? 200 : 40}&offset=0&order=asc&sort=buyout_price`, { headers, signal: AbortSignal.timeout(pc ? 15000 : Math.max(1000, Math.min(25000, began + HARD_END - Date.now()))) });
         const l = q.headers.get("x-ratelimit-remaining"); if (l !== null) left.push(+l);
         if (q.status === 429 && !pc && ++limited <= PARALLEL * 2) {
           until = Math.max(until, Date.now() + untilReset(q.headers.get("x-ratelimit-reset")) + 500 + Math.random() * 2500);
@@ -95,8 +99,10 @@ export async function update(env, now = Date.now()) {
         const t = await q.text();
         if ((chars += t.length) > (env.MAX_CHARS || MAX_CHARS)) { if (!stop) start = ok < head ? ((prev.start || 0) + ok) % head : 0; stop = "Слишком большой ответ, остальное в следующий раз"; break; }
         const j = JSON.parse(t);
+        if (!trusted(j)) { failed[id] = Date.now(); continue; }
         // f: 1, если пришли все лоты. Тогда вариант без цены значит, что его сейчас не продают.
-        items[id] = { t: Date.now(), b: cheapest(j.lots, art), f: (j.total ?? Infinity) <= (j.lots?.length || 0) ? 1 : 0 };
+        // z: 1, если в начале много лотов без выкупа (они идут первыми). В следующий раз просим больше.
+        items[id] = { t: Date.now(), b: cheapest(j.lots, art), f: (j.total ?? Infinity) <= (j.lots?.length || 0) ? 1 : 0, ...(!art && (j.lots || []).slice(0, 40).filter(x => !(x.buyoutPrice > 0)).length >= 20 && { z: 1 }) };
         // Первую половину записываем сразу, не ждём остальных.
         if (++ok === half && list.length > half) await save(prev.cursor || 0);
       } catch { slow++; failed[id] = Date.now(); /* этот предмет останется с прошлыми лотами */ }

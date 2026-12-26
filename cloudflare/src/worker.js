@@ -1,5 +1,5 @@
 // Точка входа воркера: расписание, живые лоты, лоты одного предмета для раздела «Аукцион» и вход пользователей.
-import { update, startRobot } from "./index.js";
+import { update, startRobot, trusted } from "./index.js";
 import { users, session, blockedIp, robotPass, Stop } from "./users.js";
 
 const json = (status, body, h = {}) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", ...h } });
@@ -21,16 +21,18 @@ async function enter(env, req, pass, lock, shared) {
 const FRESH = 45e3, PER_MIN = 8;
 async function item(env, req) {
   let j; try { j = JSON.parse((await req.text()).slice(0, 500)); } catch { throw new Stop(400, "Плохой запрос"); }
-  const id = String(j.id || ""), sort = j.sort === "time_left" ? "time_left" : "buyout_price"; if (!/^[a-z0-9]{3,8}$/.test(id)) throw new Stop(400, "Нет такого предмета");
+  const id = String(j.id || "");
+  if (!/^[a-z0-9]{3,8}$/.test(id)) throw new Stop(400, "Нет такого предмета");
   await enter(env, req, String(j.t || ""), await row(env, "lock"), await row(env, "shared"));
-  const k = `item:${id}:${sort}`, old = await row(env, k), prev = old && JSON.parse(old), now = Date.now();
+  const k = "item:" + id, old = await row(env, k), prev = old && JSON.parse(old), now = Date.now();
   if (prev && now - prev.at < FRESH) return json(200, old);
   const m = Math.floor(now / 6e4), rate = JSON.parse(await row(env, "rate") || "[0,0]"), n = rate[0] === m ? rate[1] : 0;
   if (n >= PER_MIN) { if (prev) return json(200, { ...prev, wait: 1 }); throw new Stop(429, `Сейчас смотрят много лотов. Попробуй через ${60 - Math.floor(now / 1e3) % 60} с.`); }
   await put(env, "rate", JSON.stringify([m, n + 1]));
-  let r; try { r = await fetch(`${env.API_URL}/${env.REGION}/auction/${id}/lots?additional=true&limit=100&offset=0&order=asc&sort=${sort}`, { headers: { "Client-Id": env.STALZONE_CLIENT_ID, "Client-Secret": env.STALZONE_CLIENT_SECRET }, signal: AbortSignal.timeout(25000) }); } catch { r = null; }
+  let r; try { r = await fetch(`${env.API_URL}/${env.REGION}/auction/${id}/lots?additional=true&limit=200&offset=0&order=asc&sort=buyout_price`, { headers: { "Client-Id": env.STALZONE_CLIENT_ID, "Client-Secret": env.STALZONE_CLIENT_SECRET }, signal: AbortSignal.timeout(25000) }); } catch { r = null; }
   if (!r?.ok) { await r?.body?.cancel(); if (prev) return json(200, { ...prev, wait: 1 }); throw new Stop(503, "Сервер игры не ответил. Попробуй ещё раз через минуту."); }
-  const d = await r.json(), v = JSON.stringify({ at: Date.now(), id, sort, total: d.total ?? (d.lots || []).length, lots: (d.lots || []).map(x => [x.buyoutPrice || 0, x.currentPrice || x.startPrice || 0, x.amount || 1, Date.parse(x.endTime) || 0, x.additional?.qlt ?? 0, x.additional?.ptn ?? 0]) });
+  const d = await r.json(); if (!trusted(d) && prev) return json(200, { ...prev, wait: 1 });
+  const v = JSON.stringify({ at: Date.now(), id, total: d.total ?? (d.lots || []).length, lots: (d.lots || []).map(x => [x.buyoutPrice || 0, x.currentPrice || x.startPrice || 0, x.amount || 1, Date.parse(x.endTime) || 0, x.additional?.qlt ?? 0, x.additional?.ptn ?? 0]) });
   await put(env, k, v); return json(200, v);
 }
 
@@ -52,7 +54,7 @@ export default {
         const rows = await env.DB.prepare("SELECT k, CASE WHEN k LIKE 'live%' THEN substr(v, 13, 24) ELSE v END AS v FROM live WHERE k LIKE 'live%' OR k LIKE 'stat%' ORDER BY k").all().then(r => r.results, () => []);
         return json(200, { now: new Date().toISOString(), ...Object.fromEntries(rows.map(r => [r.k, r.k.startsWith("stat") ? JSON.parse(r.v) : r.v])) });
       }
-      if (path === "/mode") return json(200, { shared: await row(env, "shared") !== "off" });
+      if (path === "/mode") return json(200, { shared: await row(env, "shared") !== "off", admin: !!env.ADMIN_PASSWORD });
       if (/^\/(login|key|logout|admin\/\w+)$/.test(path)) return await users(req, env, path);
       return json(404, "{}");
     } catch (e) { if (e instanceof Stop) return json(e.status, { error: e.message }); console.log("Ошибка: " + e.message); return json(500, { error: "Сервер не ответил, попробуй ещё раз." }); }

@@ -10,11 +10,13 @@ async function api(path,body={}){
   let r;try{r=await fetch(LIVE+"admin/"+path,{method:"POST",body:JSON.stringify(path==="login"?body:{a,...body}),referrerPolicy:"no-referrer"})}catch{throw new Error("Нет связи с сервером. Проверь интернет.")}
   const j=await r.json().catch(()=>({}));if(r.ok)return j;if(r.status===401&&path!=="login"){forget();login(j.error)}throw Object.assign(new Error(j.error||"Сервер не ответил."),{setup:j.setup,old:r.status===404})}
 const forget=()=>{a="";S=null;shown.clear();opened.clear();try{localStorage.removeItem("sz-admin")}catch{}};
+const setup=()=>{m.innerHTML=`<div class="info"><h1>Остался один шаг</h1><p class="gap">Придумай пароль администратора и добавь его в GitHub. Кроме тебя его никто не увидит.</p><ol><li>Открой <a href="https://github.com/mag-2000v/stalzone-price/settings/secrets/actions/new" target="_blank" rel="noopener">страницу нового секрета</a>.</li><li>В поле Name впиши <code>ADMIN_PASSWORD</code></li><li>В поле Secret впиши пароль, лучше от 12 символов и не такой, как у прайса.</li><li>Нажми Add secret и подожди до 40 минут, сервер подхватит его сам.</li></ol><p class="m">Не хочешь ждать: открой <a href="https://github.com/mag-2000v/stalzone-price/actions/workflows/cloudflare.yml" target="_blank" rel="noopener">«Выложить на Cloudflare»</a> и нажми Run workflow.</p></div>`};
 function login(msg=""){
+  if(!msg)fetch(LIVE+"mode",{referrerPolicy:"no-referrer"}).then(r=>r.json()).then(j=>{if(j.admin===false&&!a)setup()}).catch(()=>{});
   $("re").hidden=true;m.innerHTML=`<form id="f"><h1>Вход владельца</h1><p class="m">Это отдельный пароль администратора, не пароль от прайса.</p><input type="text" name="username" autocomplete="username" value="Владелец прайса" hidden><label>Пароль администратора<input id="p" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required></label><p class="d" id="e" role="alert">${esc(msg)}</p><button class="go">Войти</button></form>`;
   $("f").onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector("button");if(b.disabled)return;b.disabled=true;b.textContent="Проверяю…";
     try{a=(await api("login",{p:$("p").value})).a;try{localStorage.setItem("sz-admin",a)}catch{}await load()}
-    catch(x){if(x.setup||x.old)m.innerHTML=`<div class="info"><h1>Остался один шаг</h1><p class="gap">Пароль администратора ещё не задан. Придумай его и добавь в GitHub: репозиторий stalzone-price, Settings, Secrets and variables, Actions, New repository secret.</p><p>Имя секрета: <code>ADMIN_PASSWORD</code></p><p class="m">Лучше от 12 символов и не такой, как у прайса. После этого надо один раз запустить «Выложить на Cloudflare» во вкладке Actions.</p></div>`;
+    catch(x){if(x.setup||x.old)setup();
       else{$("e").textContent=x.message;b.disabled=false;b.textContent="Войти"}}};
 }
 async function load(){S=await api("list");draw()}
