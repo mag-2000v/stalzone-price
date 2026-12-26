@@ -60,11 +60,6 @@ jobs:
         env:
           STALZONE_CLIENT_SECRET: ${{ secrets.STALZONE_CLIENT_SECRET }}
         run: sleep 20 && node scripts/check.mjs
-      - if: steps.prep.outputs.ready == '1'
-        name: Сколько заявок ждёт (разовая проверка)
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ steps.prep.outputs.account }}
-        run: npx wrangler d1 execute stalzone-live --remote --json --command "SELECT COALESCE(SUM(ok = 0), 0) AS waiting, COALESCE(SUM(ok = 1), 0) AS allowed FROM users" | grep -E "waiting|allowed" || true
       - name: Проверить ключ, который запускает сбор цен
         env:
           T: ${{ secrets.ROBOT_TOKEN }}
