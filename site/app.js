@@ -40,22 +40,58 @@ async function derive(n,p){
 // Экран входа. Ждёт верные ник и пароль и запоминает на устройстве ключ, поэтому второй раз спрашивать не надо.
 function gate(msg=""){
   return gating??=new Promise(done=>{
-    root.classList.add("locked");dlg.open&&dlg.close();const g=document.createElement("form");g.id="gate";g.className="w";
-    g.innerHTML=`<h1>Вход</h1><p class="m">Введи ник и пароль один раз, дальше это устройство помнит вход. Не знаешь их? Спроси у того, кто дал тебе ссылку.</p><label>Ник<input id="nk" type="text" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-describedby="pe"></label><label>Пароль<input id="pw" type="password" name="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-describedby="pe"></label><label class="ck"><input type="checkbox" id="ps">Показать пароль</label><p id="pe" class="d" role="alert"></p><button class="go">Войти</button><p class="m">При входе под своим ником владелец сайта видит твой IP-адрес и время визита. Это нужно, чтобы закрывать доступ нарушителям.</p>`;
-    main.before(g);const nk=$("nk"),pw=$("pw"),er=$("pe"),bt=g.querySelector("button");er.textContent=msg;nk.focus();
-    $("ps").onchange=e=>{pw.type=e.target.checked?"text":"password"};
-    g.onsubmit=async e=>{
-      e.preventDefault();if(bt.disabled)return;if(!nk.value.trim()){er.textContent="Введи ник.";return nk.focus()}if(!pw.value.trim()){er.textContent="Введи пароль.";return pw.focus()}
-      bt.disabled=true;bt.textContent="Проверяю…";er.textContent="";
-      try{
-        if(!window.crypto?.subtle||!window.DecompressionStream)throw new Error("old");
-        const t=await fetch(BOOT).then(r=>r.ok?r.text():Promise.reject(new TypeError("HTTP "+r.status))),j=sealed(t)?JSON.parse(t):{};let k=null;
-        // Сначала пробуем общий вход: он проверяется прямо на устройстве. Не подошёл, тогда спрашиваем сервер.
-        if(j.k||!j.u){k=await derive(j.nick?nk.value:"",pw.value);try{await unlock(t,k)}catch(x){if(!x.shut||!j.u)throw x;k=null}}
-        if(!k){const r=await server("login",{n:nk.value,p:pw.value,e:[j.e]});k={s:r.s,n:r.n,u:r.k};await unlock(t,k)}
-        key=k;mem.set("key",k);g.remove();root.classList.remove("locked");gating=null;scrollTo(0,0);done();
-      }catch(x){er.textContent=x.status===403||x.say?x.message:x.shut?"Ник или пароль не подошёл. Проверь язык клавиатуры, а в пароле ещё большие и маленькие буквы.":x.message==="old"?"Этот браузер слишком старый. Обнови его и попробуй снова.":"Нет связи. Проверь интернет и попробуй ещё раз.";bt.disabled=false;bt.textContent="Войти";pw.select();pw.focus()}
-    };
+    root.classList.add("locked");dlg.open&&dlg.close();const g=document.createElement("form");g.id="gate";g.className="w";main.before(g);let timer=0,wake=null;
+    const drop=()=>{clearTimeout(timer);if(wake)document.removeEventListener("visibilitychange",wake);wake=null;try{localStorage.removeItem("sz-wait")}catch{}};
+    const boot=()=>fetch(BOOT).then(r=>r.ok?r.text():Promise.reject(new TypeError("HTTP "+r.status)));
+    const enter=k=>{drop();key=k;mem.set("key",k);g.remove();root.classList.remove("locked");gating=null;scrollTo(0,0);done()};
+    // Пароль, который человек придумал сам, на сервер не уходит: только хеш от PBKDF2.
+    const proof=async k=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",enc("user "+k.k)))].map(x=>x.toString(16).padStart(2,"0")).join("");
+    const able=()=>{if(!window.crypto?.subtle||!window.DecompressionStream)throw new Error("old")};
+    const why=x=>x.status===403||x.say?x.message:x.shut?"Ник или пароль не подошёл. Проверь язык клавиатуры, а в пароле ещё большие и маленькие буквы.":x.message==="old"?"Этот браузер слишком старый. Обнови его и попробуй снова.":"Нет связи. Проверь интернет и попробуй ещё раз.";
+    const eye=()=>{$("ps").onchange=e=>{$("pw").type=e.target.checked?"text":"password"}};
+    function signin(msg="",nick=""){
+      g.innerHTML=`<h1>Вход</h1><p class="m">Введи ник и пароль один раз, дальше это устройство помнит вход. Забыл пароль? Попроси владельца сайта задать новый.</p><label>Ник<input id="nk" type="text" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-describedby="pe"></label><label>Пароль<input id="pw" type="password" name="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-describedby="pe"></label><label class="ck"><input type="checkbox" id="ps">Показать пароль</label><p id="pe" class="d" role="alert"></p><button class="go">Войти</button><button type="button" id="mk">Нет доступа? Создать свой</button><p class="m">При входе под своим ником владелец сайта видит твой IP-адрес и время визита. Это нужно, чтобы закрывать доступ нарушителям.</p>`;
+      const nk=$("nk"),pw=$("pw"),er=$("pe"),bt=g.querySelector(".go");er.textContent=msg;nk.value=nick;nk.focus();eye();$("mk").onclick=()=>make(nk.value);
+      g.onsubmit=async e=>{
+        e.preventDefault();if(bt.disabled)return;if(!nk.value.trim()){er.textContent="Введи ник.";return nk.focus()}if(!pw.value.trim()){er.textContent="Введи пароль.";return pw.focus()}
+        bt.disabled=true;bt.textContent="Проверяю…";er.textContent="";
+        try{
+          able();const t=await boot(),j=sealed(t)?JSON.parse(t):{},n=nk.value,p=pw.value;let k=null,o=null;
+          // Сначала пробуем общий вход: он проверяется прямо на устройстве. Не подошёл, тогда спрашиваем сервер.
+          if(j.k||!j.u){k=await derive(j.nick?n:"",p);if(j.nick)o=k;try{await unlock(t,k)}catch(x){if(!x.shut||!j.u)throw x;k=null}}
+          if(!k){
+            const q={n,d:await proof(o||await derive(n,p)),e:[j.e]};let r=await server("login",q);if(r.p)r=await server("login",{...q,p}); // пароль, который выдал владелец, проверяет сервер
+            if(r.wait){mem.set("wait",{s:r.s,n:r.n});return wait({s:r.s,n:r.n})}k={s:r.s,n:r.n,u:r.k};await unlock(t,k)}
+          enter(k);
+        }catch(x){er.textContent=why(x);bt.disabled=false;bt.textContent="Войти";pw.select();pw.focus()}
+      };
+    }
+    // Заявка: человек сам придумывает ник и пароль, владелец подтверждает её в приложении «Доступы».
+    function make(nick=""){
+      g.innerHTML=`<h1>Создать доступ</h1><p class="m">Придумай ник и пароль. Владелец сайта получит заявку, и после его подтверждения цены откроются сами.</p><label>Ник<input id="nk" type="text" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="32" enterkeyhint="next" aria-describedby="pe"></label><label>Пароль, от 8 символов<input id="pw" type="password" name="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" maxlength="64" enterkeyhint="next" aria-describedby="pe"></label><label class="ck"><input type="checkbox" id="ps">Показать пароль</label><label>Кто ты, чтобы владелец узнал<input id="wh" type="text" maxlength="80" autocomplete="off" enterkeyhint="send" placeholder="Например, ник в игре или в Discord"></label><p id="pe" class="d" role="alert"></p><button class="go">Отправить заявку</button><button type="button" id="mk">Уже есть ник, войти</button><p class="m">Владелец увидит ник, эту подпись, твой IP-адрес и время визитов. Пароль он не увидит. Не ставь тот же пароль, что в игре или в почте.</p>`;
+      const nk=$("nk"),pw=$("pw"),er=$("pe"),bt=g.querySelector(".go");nk.value=nick;scrollTo(0,0);nk.focus();eye();$("mk").onclick=()=>signin("",nk.value);
+      fetch(LIVE+"mode").then(r=>r.json()).then(j=>{if(j.reg===false&&bt.isConnected){er.textContent="Владелец сейчас не принимает заявки. Напиши ему напрямую.";bt.disabled=true}}).catch(()=>{});
+      g.onsubmit=async e=>{
+        e.preventDefault();if(bt.disabled)return;const n=nk.value.trim(),p=pw.value.trim();if(n.length<2){er.textContent="Ник нужен от 2 символов.";return nk.focus()}if(p.length<8){er.textContent="Пароль нужен от 8 символов.";return pw.focus()}if(low(p)===low(n)){er.textContent="Пароль не должен совпадать с ником.";return pw.focus()}
+        bt.disabled=true;bt.textContent="Отправляю…";er.textContent="";
+        try{able();const r=await server("register",{n,d:await proof(await derive(n,p)),note:$("wh").value});mem.set("wait",{s:r.s,n:r.n});wait({s:r.s,n:r.n})}
+        catch(x){er.textContent=why(x);bt.disabled=false;bt.textContent="Отправить заявку"}
+      };
+    }
+    // Ждём подтверждения: первые 5 минут спрашиваем каждые 15 секунд, потом раз в минуту.
+    function wait(w){
+      g.onsubmit=e=>e.preventDefault();g.innerHTML=`<h1>Заявка отправлена</h1><p>Ник: <b></b></p><p class="m">Напиши владельцу, что отправил её. Как только он подтвердит, цены откроются сами. Страницу можно закрыть, заявка не пропадёт.</p><p id="pe" role="status"></p><button type="button" class="go" id="ag">Проверить сейчас</button><button type="button" id="mk">Отменить заявку</button>`;
+      g.querySelector("b").textContent=w.n;scrollTo(0,0);const er=$("pe"),t0=Date.now();let on=false;
+      const next=()=>{clearTimeout(timer);timer=setTimeout(()=>document.hidden?next():ask(),Date.now()-t0<3e5?15e3:6e4)};
+      const ask=async by=>{
+        if(on)return;on=true;clearTimeout(timer);
+        try{const r=await server("wait",{s:w.s,e:[]});if(!er.isConnected)return;if(r.wait){er.textContent=by?"Пока не подтверждена.":"";return next()}const t=await boot(),k={s:w.s,n:r.n,u:{}};await unlock(t,k);enter(k)}
+        catch(x){if(!er.isConnected)return;if(x.shut){drop();signin(x.status===403?x.message:"Заявку отклонили, или она устарела. Можно отправить новую.",w.n)}else{er.textContent=by?why(x):"";next()}}
+        finally{on=false}
+      };
+      wake=()=>document.hidden||ask();document.addEventListener("visibilitychange",wake);$("ag").onclick=()=>ask(true);$("mk").onclick=()=>{server("cancel",{s:w.s}).catch(()=>{});drop();signin("",w.n)};ask();
+    }
+    const w=mem.get("wait",null);w?.s&&!msg?wait(w):signin(msg);
   });
 }
 $("bye").onclick=async()=>{if(key?.s)await server("logout",{s:key.s}).catch(()=>{});localStorage.removeItem("sz-key");try{await caches.delete("sz-data")}catch{}location.reload()};
